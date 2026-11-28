@@ -99,3 +99,34 @@ export function reconciliationStatus(
     discrepancyCents: calculated - account.reconciledBalanceCents,
   };
 }
+
+/** One account's balance in the same shape as `currentBalance` (spendable or not). */
+export function singleAccountBalance(
+  account: Account,
+  transactions: readonly Transaction[],
+): CurrentBalance {
+  const posted = accountBalance(account, transactions);
+  const pending = pendingTotal(account, transactions);
+  return {
+    postedCents: posted,
+    pendingCents: pending,
+    afterPendingCents: posted + pending,
+    accountCount: 1,
+  };
+}
+
+/**
+ * One account's transactions, plus the other side of its transfers (so a transfer from Main into
+ * savings still counts as saving when looking at Main alone).
+ */
+export function transactionsForAccount(
+  transactions: readonly Transaction[],
+  accountId: string,
+): Transaction[] {
+  const transferIds = new Set(
+    transactions.filter((t) => t.accountId === accountId && t.transferId).map((t) => t.transferId!),
+  );
+  return transactions.filter(
+    (t) => t.accountId === accountId || (!!t.transferId && transferIds.has(t.transferId)),
+  );
+}

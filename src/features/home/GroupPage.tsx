@@ -68,7 +68,7 @@ export function GroupPage() {
       </>
     );
   }
-  const { data, period, summary } = buckets;
+  const { data, period, summary, account, transactions } = buckets;
   const g = line.group;
   const bucket = g.id;
   const name = g.name;
@@ -94,7 +94,7 @@ export function GroupPage() {
   // outgoing side is listed here (as the Savings total counts them).
   const intoSavingsAccount = new Map<string, string>();
   if (isSavings) {
-    for (const t of data.transactions) {
+    for (const t of transactions) {
       const acc = accountsById.get(t.accountId);
       if (
         t.type === 'transfer' &&
@@ -122,7 +122,7 @@ export function GroupPage() {
       inThisGroup(t.categoryId));
   const txns = isLeftover
     ? []
-    : data.transactions.filter((t) => {
+    : transactions.filter((t) => {
         const d = budgetDateOf(t);
         return listable(t) && d >= period.start && d <= period.end;
       });
@@ -132,7 +132,7 @@ export function GroupPage() {
     isSavings && t.amountCents < 0 && t.date >= period.start && diffDays(period.start, t.date) <= 7;
   const movedBack = isLeftover
     ? []
-    : data.transactions.filter(
+    : transactions.filter(
         (t) =>
           listable(t) &&
           countsInEarlierPeriod(t) &&
@@ -158,6 +158,7 @@ export function GroupPage() {
         subtitle={
           <>
             {hint && <>{hint} · </>}
+            {account && <>{account.name} only · </>}
             <DateText date={period.start} /> – <DateText date={period.end} />
           </>
         }

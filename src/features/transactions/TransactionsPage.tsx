@@ -60,7 +60,7 @@ export function TransactionsPage() {
     el.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
   }, [panelKey]);
   const [search, setSearch] = useState('');
-  const [accountId, setAccountId] = useState('');
+  const [accountId, setAccountId] = useState(params.get('account') ?? '');
   const [categoryId, setCategoryId] = useState('');
   const [type, setType] = useState('');
   const [status, setStatusFilter] = useState(params.get('status') ?? '');

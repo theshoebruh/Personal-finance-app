@@ -3139,3 +3139,17 @@ html[data-nav] .main > * {
 .sub-home-title {
   font-weight: 600;
 }
+
+/* Home: which account to show. Scrolls sideways on a phone when names are long. */
+.account-picker {
+  margin-bottom: var(--space-4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.account-picker .segmented {
+  width: max-content;
+  min-width: 100%;
+}
+.account-picker .segmented button {
+  white-space: nowrap;
+}

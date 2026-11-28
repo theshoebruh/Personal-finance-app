@@ -3,7 +3,8 @@ import { useApp } from '@/app/AppContext';
 import { type GroupLine, isGoalToReach } from '@/domain/calculations/buckets';
 import type { GoalMode } from '@/domain/models';
 import { formatZAR, formatZARWhole } from '@/domain/money';
-import { currentBalance } from '@/domain/calculations/balances';
+import { currentBalance, singleAccountBalance } from '@/domain/calculations/balances';
+import { AccountPicker, SavingsAccountView } from './AccountPicker';
 import { loadDemoData } from '@/services/demoService';
 import { Alert, Card, CountUpMoney, DateText, Loading, Money, useStatus } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -138,8 +139,10 @@ export function HomePage() {
   const buckets = useBuckets();
   const { run, statusNode } = useStatus();
   if (!buckets) return <Loading />;
-  const { data, period, summary, dayNumber, totalDays } = buckets;
-  const balance = currentBalance(data.accounts, data.transactions);
+  const { data, account, setAccountId, period, summary, dayNumber, totalDays } = buckets;
+  const balance = account
+    ? singleAccountBalance(account, data.transactions)
+    : currentBalance(data.accounts, data.transactions);
   const sinceWhen = period.mode === 'pay_period' ? 'Since payday' : 'This month';
 
   if (data.accounts.length === 0) {
@@ -254,113 +257,135 @@ export function HomePage() {
           ready.
         </Alert>
       )}
+      <AccountPicker accounts={data.accounts} value={account?.id ?? ''} onChange={setAccountId} />
 
-      <Card className="hero">
-        <p className="hero-label">
-          Current balance
-          {balance.accountCount > 1 && (
-            <span className="hero-label-note"> · {balance.accountCount} spendable accounts</span>
+      {account && !account.includeInSpendable ? (
+        <SavingsAccountView account={account} balance={balance} buckets={buckets} />
+      ) : (
+        <>
+          <Card className="hero">
+            <p className="hero-label">
+              {account ? (
+                <>
+                  Balance <span className="hero-label-note"> · {account.name}</span>
+                </>
+              ) : (
+                <>
+                  Current balance
+                  {balance.accountCount > 1 && (
+                    <span className="hero-label-note">
+                      {' '}
+                      · {balance.accountCount} spendable accounts
+                    </span>
+                  )}
+                </>
+              )}
+            </p>
+            <p className="hero-amount">
+              <CountUpMoney cents={balance.afterPendingCents} countKey="home-balance" split />
+            </p>
+            {balance.pendingCents !== 0 && (
+              <p className="hero-sub">
+                Includes <Money cents={Math.abs(balance.pendingCents)} /> still pending (your bank’s
+                balance before it clears: <Money cents={balance.postedCents} />)
+              </p>
+            )}
+            <div className="totals-row">
+              <div>
+                <span className="totals-label">Income</span>
+                <CountUpMoney
+                  cents={summary.incomeCents}
+                  countKey="home-income"
+                  className="positive"
+                />
+              </div>
+              <div>
+                <span className="totals-label">Spent</span>
+                <CountUpMoney cents={summary.expenseCents} countKey="home-spent" />
+              </div>
+              <div>
+                <span className="totals-label">Left this period</span>
+                <CountUpMoney cents={summary.leftCents} countKey="home-left" tone />
+              </div>
+            </div>
+            <p className="period-explainer small muted">
+              {summary.leftCents < 0 ? (
+                <>
+                  {sinceWhen}, <Money cents={-summary.leftCents} /> more went out than came in. That
+                  comes out of money you already had, not an overdraft.
+                </>
+              ) : (
+                <>
+                  {sinceWhen}, you’ve spent <Money cents={summary.leftCents} /> less than came in.
+                </>
+              )}
+              {summary.pendingOutCents > 0 && (
+                <>
+                  {' '}
+                  Spent includes <Money cents={summary.pendingOutCents} /> still pending.
+                </>
+              )}
+            </p>
+            {segments.length > 0 && (
+              <Donut
+                segments={segments}
+                totalCents={summary.expenseCents}
+                label="Spending by group this period"
+                centreLabel="spent"
+                showPercent
+              />
+            )}
+          </Card>
+
+          {summary.uncategorisedCents > 0 && (
+            <Alert
+              tone="warning"
+              action={
+                <Link className="btn btn-sm" to="/transactions?status=needs_review">
+                  Sort them
+                </Link>
+              }
+            >
+              <Money cents={summary.uncategorisedCents} /> of spending has no category yet, so it
+              isn’t in any group.
+            </Alert>
           )}
-        </p>
-        <p className="hero-amount">
-          <CountUpMoney cents={balance.afterPendingCents} countKey="home-balance" split />
-        </p>
-        {balance.pendingCents !== 0 && (
-          <p className="hero-sub">
-            Includes <Money cents={Math.abs(balance.pendingCents)} /> still pending (your bank’s
-            balance before it clears: <Money cents={balance.postedCents} />)
-          </p>
-        )}
-        <div className="totals-row">
-          <div>
-            <span className="totals-label">Income</span>
-            <CountUpMoney cents={summary.incomeCents} countKey="home-income" className="positive" />
-          </div>
-          <div>
-            <span className="totals-label">Spent</span>
-            <CountUpMoney cents={summary.expenseCents} countKey="home-spent" />
-          </div>
-          <div>
-            <span className="totals-label">Left this period</span>
-            <CountUpMoney cents={summary.leftCents} countKey="home-left" tone />
-          </div>
-        </div>
-        <p className="period-explainer small muted">
-          {summary.leftCents < 0 ? (
-            <>
-              {sinceWhen}, <Money cents={-summary.leftCents} /> more went out than came in. That
-              comes out of money you already had, not an overdraft.
-            </>
-          ) : (
-            <>
-              {sinceWhen}, you’ve spent <Money cents={summary.leftCents} /> less than came in.
-            </>
+          {summary.goalMode === 'amount' && summary.targetTotalCents === 0 && (
+            <Alert tone="info">
+              Your goals are set as Rand amounts but none has an amount yet.{' '}
+              <Link to="/categories">Set them</Link>.
+            </Alert>
           )}
-          {summary.pendingOutCents > 0 && (
-            <>
-              {' '}
-              Spent includes <Money cents={summary.pendingOutCents} /> still pending.
-            </>
+          {summary.goalMode === 'percent' && summary.targetTotalPercent !== 100 && (
+            <Alert tone="info">
+              Your group goals add up to {summary.targetTotalPercent}%, not 100%.{' '}
+              <Link to="/categories">Adjust them</Link>.
+            </Alert>
           )}
-        </p>
-        {segments.length > 0 && (
-          <Donut
-            segments={segments}
-            totalCents={summary.expenseCents}
-            label="Spending by group this period"
-            centreLabel="spent"
-            showPercent
-          />
-        )}
-      </Card>
 
-      {summary.uncategorisedCents > 0 && (
-        <Alert
-          tone="warning"
-          action={
-            <Link className="btn btn-sm" to="/transactions?status=needs_review">
-              Sort them
-            </Link>
-          }
-        >
-          <Money cents={summary.uncategorisedCents} /> of spending has no category yet, so it isn’t
-          in any group.
-        </Alert>
-      )}
-      {summary.goalMode === 'amount' && summary.targetTotalCents === 0 && (
-        <Alert tone="info">
-          Your goals are set as Rand amounts but none has an amount yet.{' '}
-          <Link to="/categories">Set them</Link>.
-        </Alert>
-      )}
-      {summary.goalMode === 'percent' && summary.targetTotalPercent !== 100 && (
-        <Alert tone="info">
-          Your group goals add up to {summary.targetTotalPercent}%, not 100%.{' '}
-          <Link to="/categories">Adjust them</Link>.
-        </Alert>
-      )}
-
-      <h2 className="section-title">Groups</h2>
-      <div className="group-grid">
-        {spendLines.map((l) => (
-          <GroupCard key={l.group.id} line={l} mode={summary.goalMode} />
-        ))}
-        {leftover && <GroupCard line={leftover} mode={summary.goalMode} />}
-      </div>
-
-      <SubscriptionsCard data={data} period={period} today={today} />
-
-      {summary.incomeByCategory.length > 0 && (
-        <Card title="Income">
-          <ul className="list">
-            {summary.incomeByCategory.map((c) => (
-              <li key={c.categoryId || 'none'}>
-                <span>{c.name}</span>
-                <Money cents={c.cents} />
-              </li>
+          <h2 className="section-title">Groups</h2>
+          <div className="group-grid">
+            {spendLines.map((l) => (
+              <GroupCard key={l.group.id} line={l} mode={summary.goalMode} />
             ))}
-          </ul>
-        </Card>
+            {leftover && <GroupCard line={leftover} mode={summary.goalMode} />}
+          </div>
+
+          {!account && <SubscriptionsCard data={data} period={period} today={today} />}
+
+          {summary.incomeByCategory.length > 0 && (
+            <Card title="Income">
+              <ul className="list">
+                {summary.incomeByCategory.map((c) => (
+                  <li key={c.categoryId || 'none'}>
+                    <span>{c.name}</span>
+                    <Money cents={c.cents} />
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </>
       )}
       {statusNode}
     </>
