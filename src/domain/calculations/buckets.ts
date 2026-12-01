@@ -1,5 +1,5 @@
 import type { Account, BudgetGroup, Category, GoalMode, Transaction } from '../models';
-import { GROUP_IDS, defaultGroupIdFor } from '../defaults';
+import { BUSINESS_FUNDING_CATEGORY_ID, GROUP_IDS, defaultGroupIdFor } from '../defaults';
 import type { IsoDate } from '../dates';
 import { type Cents, percentOf } from '../money';
 import { savingsMadeInPeriod } from './goals';
@@ -156,6 +156,16 @@ export function groupSummary(input: {
   const savingsOut = savingsWithdrawnInPeriod(input.accounts, transactions, start, end);
   if (!savingsGroup) uncategorised += savingsIn - savingsOut;
 
+  // Money moved between a personal account and a business account counts as "Business funding"
+  // (money back from the business reduces it).
+  const funding = businessFundingInPeriod(input.accounts, transactions, start, end);
+  if (funding !== 0) {
+    const cat = byId.get(BUSINESS_FUNDING_CATEGORY_ID);
+    const g = cat ? groupIdForCategory(cat, spendingIds) : null;
+    if (cat && g) add(g, cat.id, funding);
+    else uncategorised += funding;
+  }
+
   const pct = (cents: Cents) => (income > 0 ? Math.round((cents * 10_000) / income) / 100 : null);
   const target = (g: BudgetGroup) =>
     goalMode === 'amount' ? (g.targetCents ?? 0) : percentOf(Math.max(0, income), g.targetPercent);
@@ -254,4 +264,41 @@ export function savingsWithdrawnInPeriod(
       total += into.amountCents;
   }
   return total;
+}
+
+/**
+ * Net money moved from personal accounts into business accounts in [start, end] (dated by the
+ * receiving side), minus money moved back. Both sides of the transfer must be recorded.
+ */
+export function businessFundingInPeriod(
+  accounts: readonly Account[],
+  transactions: readonly Transaction[],
+  start: IsoDate,
+  end: IsoDate,
+): Cents {
+  const workspaceOf = new Map(accounts.map((a) => [a.id, a.workspace]));
+  const legs = new Map<string, Transaction[]>();
+  for (const t of transactions) {
+    if (t.type !== 'transfer' || !t.transferId || !(isActual(t) || isPending(t))) continue;
+    legs.set(t.transferId, [...(legs.get(t.transferId) ?? []), t]);
+  }
+  let total = 0;
+  for (const pair of legs.values()) {
+    const into = pair.find((l) => l.amountCents > 0);
+    const outOf = pair.find((l) => l.amountCents < 0);
+    if (!into || !outOf || into.date < start || into.date > end) continue;
+    const from = workspaceOf.get(outOf.accountId);
+    const to = workspaceOf.get(into.accountId);
+    if (from === 'personal' && to === 'business') total += into.amountCents;
+    else if (from === 'business' && to === 'personal') total -= into.amountCents;
+  }
+  return total;
+}
+
+/**
+ * What the personal budget counts: everything except a business account's own spending and income
+ * (that has its own view). Transfers stay, so money moved into the business shows as funding.
+ */
+export function personalTransactions<T extends Transaction>(transactions: readonly T[]): T[] {
+  return transactions.filter((t) => t.workspace !== 'business' || t.type === 'transfer');
 }

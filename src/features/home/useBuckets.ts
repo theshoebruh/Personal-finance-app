@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useApp, useFinanceData } from '@/app/AppContext';
-import { groupSummary } from '@/domain/calculations/buckets';
+import { groupSummary, personalTransactions } from '@/domain/calculations/buckets';
 import { budgetPeriod, withReceivedPaydays } from '@/domain/calculations/period';
 import { GROUP_IDS } from '@/domain/defaults';
 import type { BudgetGroup } from '@/domain/models';
@@ -42,9 +42,10 @@ export function useBuckets() {
     if (!data) return null;
     // A chosen account that no longer exists (or is closed) falls back to all accounts.
     const account = data.accounts.find((a) => a.id === chosen && a.active) ?? null;
+    // All: your personal budget (a business account's own spending has its own view).
     const transactions = account
       ? transactionsForAccount(data.transactions, account.id)
-      : data.transactions;
+      : personalTransactions(data.transactions);
     const pay = withReceivedPaydays(today, data.settings, data.recurringRules, data.transactions);
     const period = budgetPeriod(today, pay);
     const summary = groupSummary({

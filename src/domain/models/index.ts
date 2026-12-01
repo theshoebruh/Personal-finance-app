@@ -79,8 +79,8 @@ export const CATEGORY_GROUP_LABELS: Record<CategoryGroup, string> = {
   discretionary: 'Wants',
   savings: 'Savings',
   income: 'Income',
-  business_expense: 'RF (side business)',
-  business_income: 'Side business income',
+  business_expense: 'Business',
+  business_income: 'Business income',
 };
 
 export const categorySchema = z.object({
