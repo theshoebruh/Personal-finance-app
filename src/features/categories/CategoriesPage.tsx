@@ -20,6 +20,7 @@ import {
   setGroupTargets,
 } from '@/services/categoriesService';
 import { Alert, Card, Loading, Money, useStatus } from '@/components/ui';
+import { addBusinessCategory, businessIsSetUp, setUpBusiness } from '@/services/businessService';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { PageHeader } from '@/components/PageHeader';
 import { groupColour, groupHint } from '../home/useBuckets';
@@ -216,12 +217,15 @@ function CategoryRow({
   groupId,
   spending,
   run,
+  movable = true,
 }: {
   cat: Category;
   /** The group it's listed under, or "income". */
   groupId: string;
   spending: BudgetGroup[];
   run: Run;
+  /** Business categories stay with the business: no group picker. */
+  movable?: boolean;
 }) {
   const { store } = useApp();
   const [editing, setEditing] = useState(false);
@@ -250,7 +254,7 @@ function CategoryRow({
             {cat.name}
           </button>
           <span className="cat-actions">
-            {cat.kind === 'expense' && (
+            {cat.kind === 'expense' && movable && (
               <>
                 <label className="visually-hidden" htmlFor={`move-${cat.id}`}>
                   Group for {cat.name}
@@ -399,6 +403,102 @@ function GroupCard({
   );
 }
 
+/** Categories for a business account (like Redline Faith), kept apart from the personal groups. */
+function BusinessCard({
+  name,
+  categories,
+  run,
+}: {
+  name: string;
+  categories: Category[];
+  run: Run;
+}) {
+  const { store } = useApp();
+  const [newName, setNewName] = useState('');
+  const [kind, setKind] = useState<Category['kind']>('expense');
+  const biz = categories
+    .filter((c) => c.workspace === 'business' && !c.budgetGroupId)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const spend = biz.filter((c) => !c.archived && c.kind === 'expense');
+  const income = biz.filter((c) => !c.archived && c.kind === 'income');
+  const setUp = businessIsSetUp(categories);
+  return (
+    <Card title={`${name} (business account)`}>
+      <p className="xs faint">
+        Used for {name}’s own transactions, which have their own view on Home. Money you move into
+        it from your other accounts counts as Business funding in your personal budget.
+      </p>
+      {!setUp && (
+        <div className="btn-row">
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() =>
+              void run(() => setUpBusiness(store, { name }), `${name} categories added`)
+            }
+          >
+            Set up {name}’s categories
+          </button>
+        </div>
+      )}
+      {spend.length > 0 && (
+        <>
+          <h3 className="small">Spending</h3>
+          <ul className="list cat-list">
+            {spend.map((c) => (
+              <CategoryRow key={c.id} cat={c} groupId="" spending={[]} run={run} movable={false} />
+            ))}
+          </ul>
+        </>
+      )}
+      {income.length > 0 && (
+        <>
+          <h3 className="small">Money in</h3>
+          <ul className="list cat-list">
+            {income.map((c) => (
+              <CategoryRow key={c.id} cat={c} groupId="" spending={[]} run={run} movable={false} />
+            ))}
+          </ul>
+        </>
+      )}
+      {setUp && (
+        <form
+          className="cat-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              await addBusinessCategory(store, { name: newName, kind });
+              setNewName('');
+            }, `Added to ${name}`);
+          }}
+        >
+          <input
+            value={newName}
+            placeholder="New category"
+            aria-label={`New ${name} category`}
+            onChange={(e) => setNewName(e.target.value)}
+          />
+          <label className="visually-hidden" htmlFor="biz-kind">
+            Kind
+          </label>
+          <select
+            id="biz-kind"
+            className="select-sm"
+            value={kind}
+            onChange={(e) => setKind(e.target.value as Category['kind'])}
+          >
+            <option value="expense">Spending</option>
+            <option value="income">Money in</option>
+          </select>
+          <button type="submit" className="btn btn-sm" disabled={!newName.trim()}>
+            Add
+          </button>
+        </form>
+      )}
+    </Card>
+  );
+}
+
 function AddGroupForm({ run, full }: { run: Run; full: boolean }) {
   const { store } = useApp();
   const [name, setName] = useState('');
@@ -543,6 +643,13 @@ export function CategoriesPage() {
       )}
 
       <AddGroupForm run={run} full={groups.length >= MAX_BUDGET_GROUPS} />
+
+      {data.accounts
+        .filter((a) => a.active && a.workspace === 'business')
+        .slice(0, 1)
+        .map((a) => (
+          <BusinessCard key={a.id} name={a.name} categories={data.categories} run={run} />
+        ))}
 
       <Card title={`Income · ${income.length}`}>
         <ul className="list cat-list">

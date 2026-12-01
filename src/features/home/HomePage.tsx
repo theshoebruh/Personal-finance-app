@@ -5,6 +5,7 @@ import type { GoalMode } from '@/domain/models';
 import { formatZAR, formatZARWhole } from '@/domain/money';
 import { currentBalance, singleAccountBalance } from '@/domain/calculations/balances';
 import { AccountPicker, SavingsAccountView } from './AccountPicker';
+import { BusinessAccountView } from './BusinessAccountView';
 import { loadDemoData } from '@/services/demoService';
 import { Alert, Card, CountUpMoney, DateText, Loading, Money, useStatus } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -259,7 +260,9 @@ export function HomePage() {
       )}
       <AccountPicker accounts={data.accounts} value={account?.id ?? ''} onChange={setAccountId} />
 
-      {account && !account.includeInSpendable ? (
+      {account && account.workspace === 'business' ? (
+        <BusinessAccountView account={account} balance={balance} buckets={buckets} />
+      ) : account && !account.includeInSpendable ? (
         <SavingsAccountView account={account} balance={balance} buckets={buckets} />
       ) : (
         <>

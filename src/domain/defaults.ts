@@ -204,3 +204,7 @@ export function defaultBudgetGroups(
     },
   ];
 }
+
+/** A business account's funding: the personal category and group for money moved into it. */
+export const BUSINESS_FUNDING_CATEGORY_ID = 'cat-business-funding';
+export const BUSINESS_GROUP_ID = 'grp-business';

@@ -1,5 +1,5 @@
 import type { FinanceData } from '@/app/AppContext';
-import { groupSummary } from '@/domain/calculations/buckets';
+import { groupSummary, personalTransactions } from '@/domain/calculations/buckets';
 import { asBudgeted } from '@/domain/calculations/budgetDate';
 import { isActual, isPending } from '@/domain/calculations/balances';
 import { normaliseText } from '@/domain/calculations/recurring';
@@ -31,7 +31,7 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 
 /** Transactions the totals count in a period: posted or pending, dated by their budget date. */
 function inPeriod(data: FinanceData, start: IsoDate, end: IsoDate): Transaction[] {
-  return data.transactions
+  return personalTransactions(data.transactions)
     .map(asBudgeted)
     .filter((t) => (isActual(t) || isPending(t)) && t.date >= start && t.date <= end);
 }
@@ -41,7 +41,7 @@ function summaryFor(data: FinanceData, start: IsoDate, end: IsoDate) {
     groups: data.budgetGroups,
     categories: data.categories,
     accounts: data.accounts,
-    transactions: data.transactions,
+    transactions: personalTransactions(data.transactions),
     start,
     end,
     goalMode: data.settings.goalMode,

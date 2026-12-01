@@ -61,7 +61,7 @@ export function TransactionsPage() {
   }, [panelKey]);
   const [search, setSearch] = useState('');
   const [accountId, setAccountId] = useState(params.get('account') ?? '');
-  const [categoryId, setCategoryId] = useState('');
+  const [categoryId, setCategoryId] = useState(params.get('category') ?? '');
   const [type, setType] = useState('');
   const [status, setStatusFilter] = useState(params.get('status') ?? '');
   const [source, setSource] = useState('');
