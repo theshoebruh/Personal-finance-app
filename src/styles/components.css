@@ -1,0 +1,730 @@
+/*
+ * Shared mobile components (src/components/*). Imported after app.css, so these rules win.
+ * Feature CSS lives in src/features/<feature>/<feature>.css; use tokens only, no raw colours.
+ */
+
+/* ------------------------------------------------------------------ Sheet (Sheet.tsx) */
+
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sheet);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--color-scrim);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--safe-top) - 24px);
+  background: var(--surface-sheen), var(--color-surface);
+  border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 -20px 50px -20px rgba(0, 0, 0, 0.8);
+  transition: transform var(--dur-sheet-out) var(--ease-out);
+  outline: none;
+}
+.sheet-full {
+  height: calc(100dvh - var(--safe-top) - 24px);
+}
+/* Slide up on open, down on close; skipped entirely under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .sheet {
+    animation: sheet-in var(--dur-sheet-in) var(--ease-out);
+  }
+  .sheet-scrim {
+    animation: fade-in var(--dur-sheet-in) var(--ease-out);
+  }
+  .sheet-layer[data-closing] .sheet {
+    transform: translateY(100%);
+  }
+  .sheet-layer[data-closing] .sheet-scrim {
+    opacity: 0;
+    transition: opacity var(--dur-sheet-out) var(--ease-out);
+  }
+  .sheet .action-list > li {
+    animation: rise var(--dur-slow) var(--ease-out) backwards;
+  }
+  .sheet .action-list > li:nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .sheet .action-list > li:nth-child(n + 3) {
+    animation-delay: 80ms;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The grab handle's hit area spans the top of the sheet (drag down to close). */
+.sheet-grab-area {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 20px;
+  touch-action: none;
+  cursor: grab;
+}
+.sheet-grab {
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--color-border-strong);
+}
+.sheet-head {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 calc(var(--gutter) + var(--safe-right)) var(--space-2)
+    calc(var(--gutter) + var(--safe-left));
+}
+.sheet-head h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--text-xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: var(--leading-snug);
+}
+/* "ADD" and other short action-sheet titles keep the display face. */
+.sheet-head h2.sheet-title-display {
+  font-family: var(--font-display);
+  font-size: var(--display-md);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  font-feature-settings: normal;
+  padding-top: 0.08em;
+}
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-1) calc(var(--gutter) + var(--safe-right))
+    calc(var(--space-4) + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
+}
+.sheet:has(.sheet-footer) .sheet-body {
+  padding-bottom: var(--space-4);
+}
+.sheet-footer {
+  flex: none;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) calc(var(--gutter) + var(--safe-right))
+    calc(var(--space-4) + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
+  border-top: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+}
+/* Forms written as inline panels lose their card chrome and duplicate heading inside a sheet. */
+.sheet-body > .panel {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  animation: none;
+}
+.sheet-body > .panel.form > h2:first-child {
+  display: none;
+}
+/* Desktop: a centred dialog rather than a bottom sheet. */
+@media (min-width: 900px) {
+  .sheet-layer {
+    justify-content: center;
+    align-items: center;
+    padding: var(--space-6);
+  }
+  .sheet {
+    width: min(560px, 100%);
+    max-height: calc(100dvh - 2 * var(--space-6));
+    border-radius: var(--sheet-radius);
+  }
+  .sheet-full {
+    height: auto;
+  }
+  .sheet-grab-area {
+    height: var(--space-4);
+  }
+  .sheet-grab {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ ActionSheet */
+
+.action-sheet-description {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.action-sheet-list {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1) 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  overflow: hidden;
+}
+.action-sheet-list > li + li {
+  border-top: 1px solid var(--color-hairline);
+}
+.action-sheet-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 520;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast);
+}
+.action-sheet-button:active:not(:disabled) {
+  background: var(--color-surface-3);
+}
+.action-sheet-button:focus-visible {
+  outline-offset: -2px;
+}
+.action-sheet-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.action-sheet-button > .icon {
+  color: var(--color-text-muted);
+}
+.action-sheet-button[data-tone='danger'],
+.action-sheet-button[data-tone='danger'] > .icon {
+  color: var(--color-negative);
+}
+.action-sheet-text {
+  display: grid;
+  min-width: 0;
+}
+.action-sheet-text small {
+  font-size: var(--text-meta);
+  color: var(--color-text-faint);
+  font-weight: 400;
+}
+
+/* ------------------------------------------------------------------ ListGroup / ListRow */
+
+/* Vertical rhythm for a page made of grouped lists (More, Settings index). */
+.list-stack {
+  display: grid;
+  gap: var(--space-5);
+}
+.list-group-section {
+  min-width: 0;
+}
+.list-group-header {
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--color-text-muted);
+}
+.list-group {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface-sheen), var(--color-surface);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+/* Hairlines inset to line up with the text (past the leading icon), not full-bleed. */
+.list-group-item + .list-group-item > .list-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--space-4);
+  height: 1px;
+  background: var(--color-hairline);
+}
+.list-group-item + .list-group-item > .list-row:has(> .list-row-lead)::before {
+  left: calc(var(--space-4) + 32px + var(--space-3));
+}
+.list-group-footer {
+  margin-top: var(--space-2);
+  padding: 0 var(--space-1);
+  font-size: var(--text-meta);
+  color: var(--color-text-faint);
+}
+.list-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--row-pad-y) var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.list-row:not(:has(> .list-row-lead)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+a.list-row,
+button.list-row {
+  cursor: pointer;
+  transition: background-color var(--dur-fast);
+}
+a.list-row:active,
+button.list-row:active:not(:disabled) {
+  background-color: var(--color-surface-2);
+}
+.list-row:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius-lg);
+}
+button.list-row:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.list-row-lead {
+  display: grid;
+  place-items: center;
+  min-width: 10px;
+}
+.list-row-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-3);
+  color: var(--color-accent);
+}
+.list-row-main {
+  display: grid;
+  min-width: 0;
+}
+.list-row-title,
+.list-row-sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.list-row-title {
+  font-size: var(--text-md);
+  font-weight: 520;
+  line-height: 1.35;
+}
+.list-row-sub {
+  font-size: var(--text-meta);
+  color: var(--color-text-faint);
+  line-height: 1.35;
+}
+.list-row[data-tone='danger'] .list-row-title {
+  color: var(--color-negative);
+}
+.list-row-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+.list-row-trail .num {
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.list-row-chevron {
+  display: grid;
+  color: var(--color-text-faint);
+}
+/* A swatch dot for the leading slot: <span className="dot" style={{ '--dot': 'var(--group-needs)' }} /> */
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dot, var(--chart-other));
+}
+
+/* ------------------------------------------------------------------ Segmented (Segmented.tsx) */
+
+.segmented-block {
+  display: flex;
+  width: 100%;
+}
+
+/* ------------------------------------------------------------------ Chips */
+
+/* A horizontally scrolling row of pills (e.g. the account picker). */
+.chip-row {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 2px var(--gutter);
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+}
+.chip-row::-webkit-scrollbar {
+  display: none;
+}
+.chip {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-strong);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 520;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast);
+}
+/* 44px tall hit area around a 34px chip. */
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+.chip[aria-pressed='true'],
+.chip[aria-checked='true'] {
+  background: var(--color-text);
+  border-color: var(--color-text);
+  color: var(--color-bg);
+  font-weight: 600;
+}
+.chip:active {
+  background: var(--color-surface-2);
+}
+.chip .icon {
+  flex: none;
+}
+/* Active filters (FilterChips.tsx): wrap rather than scroll, so every filter stays visible. */
+.removable-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+.chip-removable {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+  padding-right: 10px;
+  max-width: 100%;
+}
+.chip-removable .chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chip-removable .icon {
+  color: var(--color-text-faint);
+}
+.chip-clear {
+  border-color: transparent;
+  color: var(--color-link);
+}
+
+/* ------------------------------------------------------------------ StickyActions */
+
+/* Fixed above the tab bar on phones; the page gets matching bottom padding. */
+.sticky-actions {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom));
+  z-index: calc(var(--z-bar) - 1);
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) calc(var(--gutter) + var(--safe-right)) var(--space-3)
+    calc(var(--gutter) + var(--safe-left));
+  background: linear-gradient(to bottom, transparent, var(--color-bg) 14px);
+}
+.sticky-actions-note {
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.sticky-actions-buttons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.sticky-actions-buttons > .btn {
+  min-height: var(--button-lg);
+}
+.main:has(.sticky-actions) {
+  padding-bottom: calc(
+    var(--tabbar-h) + var(--safe-bottom) + var(--button-lg) + var(--space-7) + var(--space-4)
+  );
+}
+@media (min-width: 900px) {
+  .sticky-actions {
+    position: static;
+    padding: var(--space-4) 0;
+    background: none;
+  }
+  .sticky-actions-buttons {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: repeat(auto-fit, minmax(160px, max-content));
+  }
+  .main:has(.sticky-actions) {
+    padding-bottom: var(--space-6);
+  }
+}
+
+/* ------------------------------------------------------------------ Skeleton (ui.tsx) */
+
+.skeleton-group {
+  display: grid;
+  gap: var(--space-3);
+}
+.skeleton-circle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.skeleton-line-sm {
+  height: 10px;
+}
+.skeleton-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--row-pad-y) var(--space-4);
+}
+.skeleton-row .skeleton-line {
+  margin: 0;
+}
+.skeleton-row-lines {
+  display: grid;
+  gap: 6px;
+}
+.skeleton-list {
+  display: block;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-hairline);
+}
+.skeleton-hero {
+  height: 180px;
+}
+.skeleton-row-lines .skeleton,
+.skeleton-row > .skeleton {
+  display: block;
+}
+
+/* ------------------------------------------------------------------ Empty (ui.tsx) */
+
+.empty-action {
+  margin-top: var(--space-2);
+}
+.empty-compact {
+  display: block;
+  padding: var(--space-3) 0;
+  text-align: left;
+}
+.empty-compact h3 {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+/* ------------------------------------------------------------------ PageHeader slots */
+
+.page-bar-trailing {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+}
+.page-accessory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  /* The phone's sticky bar is hidden on desktop: its trailing controls join the title row. */
+  .page-header:has(.page-bar-trailing:not(:empty)) .page-bar {
+    display: flex;
+    position: static;
+    justify-content: flex-end;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .page-header:has(.page-bar-trailing:not(:empty)) .page-bar > :not(.page-bar-trailing) {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Tab bar extras */
+
+.tab-icon {
+  position: relative;
+  display: grid;
+}
+.tab-icon > .icon {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.tab:active .tab-icon > .icon {
+  transform: scale(0.86);
+}
+/* Count of bills due in the next three days. */
+.tab-badge {
+  position: absolute;
+  top: -4px;
+  right: -10px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-warning);
+  color: var(--color-accent-contrast);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--color-bg);
+}
+/* Focus mode (useFocusMode): no tab bar, so a stray tap can't abandon a multi-step flow. */
+.app-shell[data-flow='focus'] .tab-bar {
+  display: none;
+}
+.app-shell[data-flow='focus'] .sticky-actions {
+  bottom: var(--safe-bottom);
+}
+/* Phones: hide the tab bar while the keyboard is up, so the two don't stack. */
+@media (max-width: 899px) and (pointer: coarse) {
+  .app-shell:has(
+      :is(
+        input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+        textarea
+      ):focus
+    )
+    .tab-bar {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Inputs */
+
+/* Selects: our own chevron (an inline SVG image, allowed by the CSP's img-src data:). */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a3adc4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px 16px;
+}
+select[multiple] {
+  background-image: none;
+  padding-right: 14px;
+}
+input[type='date'],
+input[type='month'],
+input[type='time'] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: var(--input-h);
+  text-align: left;
+}
+input::-webkit-date-and-time-value {
+  text-align: left;
+}
+/* A suffix ("%") inside the field: wrap the input in .input-with-suffix. */
+.input-with-suffix {
+  position: relative;
+}
+.input-with-suffix > input {
+  padding-right: 36px;
+}
+.input-suffix {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-faint);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ Buttons */
+
+/* Secondary is the default .btn; this alias makes intent explicit in markup. */
+.btn-secondary {
+  background: var(--color-surface-2);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+/* Icon-only buttons in a page bar: 44x44, no fill. */
+.icon-btn-ghost {
+  background: transparent;
+  color: var(--color-link);
+}
+
+/* ------------------------------------------------------------------ Reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-add[aria-expanded='true'] .tab-add-button {
+    transform: none;
+  }
+  .ring-value,
+  .donut-arc {
+    animation: none !important;
+  }
+}

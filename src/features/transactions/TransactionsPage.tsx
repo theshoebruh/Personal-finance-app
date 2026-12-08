@@ -30,10 +30,6 @@ type Panel = { kind: 'new' } | { kind: 'transfer' } | { kind: 'edit'; txn: Trans
 
 const PAGE_SIZE = 100;
 
-function panelFromParam(value: string | null): Panel {
-  return value === '1' ? { kind: 'new' } : value === 'transfer' ? { kind: 'transfer' } : null;
-}
-
 export function TransactionsPage() {
   const { store, today } = useApp();
   // The simple layout has no separate business workspace: Activity lists every account.
@@ -42,12 +38,8 @@ export function TransactionsPage() {
   const { run, statusNode, setStatus } = useStatus();
   const confirm = useConfirm();
   const [params] = useSearchParams();
-  const [panel, setPanel] = useState<Panel>(panelFromParam(params.get('new')));
-  // The Add sheet can open a form while this page is already showing.
-  const newParam = params.get('new');
-  useEffect(() => {
-    if (newParam) setPanel(panelFromParam(newParam));
-  }, [newParam]);
+  // `?new=1` / `?new=transfer` open the form sheet hosted by Layout (on any route), not a panel.
+  const [panel, setPanel] = useState<Panel>(null);
   // Forms open at the top of the page; bring the one just opened into view (Edit is tapped far
   // down the list) and put focus in it.
   const panelRef = useRef<HTMLDivElement>(null);

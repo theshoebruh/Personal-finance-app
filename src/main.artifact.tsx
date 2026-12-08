@@ -5,6 +5,7 @@ import { createDexieStore } from '@/data/repositories/dexieStore';
 import { App } from '@/app/App';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import '@/styles/app.css';
+import '@/styles/components.css';
 
 // Entry for the Claude artifact build: navigation stays inside the page and there is no service
 // worker (the viewer's sandbox allows neither URL routing nor service workers).

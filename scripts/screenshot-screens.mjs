@@ -84,6 +84,10 @@ for (const [name, path] of screens) {
   }
 }
 
+// The add-transaction form opens as a sheet on any page (Home here), via ?new=1.
+await go('/?new=1');
+await shot('15-add-form-sheet', { full: false });
+
 await page.evaluate(() => localStorage.clear());
 await browser.close();
 if (errors.length) {

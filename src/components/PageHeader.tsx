@@ -1,30 +1,61 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
-import { BACK_LINKS } from '@/app/nav';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { BACK_LINKS, TAB_ROOTS } from '@/app/nav';
 import { Icon } from './icons';
 
+type BackProp =
+  | { to: string; label: string; onLinkClick?: (e: MouseEvent<HTMLAnchorElement>) => void }
+  | { onClick: () => void; label: string }
+  | null;
+
+/** Router state an in-app link passes so the next page's back link can return to it. */
+export interface FromState {
+  /** Label for the back link, e.g. "Activity". */
+  fromLabel?: string;
+}
+
 /**
- * The top of every page: a sticky bar with the back link (phones) and a compact title that
- * appears once the large title scrolls away, then the large title, an optional subtitle and
- * page actions. Gives every screen a clear "where am I" and a way back.
+ * The back link for the current page. Origin-aware: when an in-app link passed
+ * `state={{ fromLabel }}`, Back goes to wherever you came from (history -1). Otherwise it falls
+ * back to `BACK_LINKS` (deep links, reloads). Tab roots get none.
+ */
+function useAutoBack(): BackProp {
+  const location = useLocation();
+  const navigate = useNavigate();
+  if (TAB_ROOTS.includes(location.pathname)) return null;
+  const fromLabel = (location.state as FromState | null)?.fromLabel;
+  if (fromLabel && location.key !== 'default') {
+    return { label: fromLabel, onClick: () => navigate(-1) };
+  }
+  return BACK_LINKS[location.pathname] ?? null;
+}
+
+/**
+ * The top of every page: a sticky bar (back link, compact title once the large title scrolls
+ * away, `trailing` actions) above the large title, an optional subtitle, `actions` on the
+ * title row, and an `accessory` row under the title (chips, a search field).
  */
 export function PageHeader({
   title,
   subtitle,
   actions,
+  trailing,
+  accessory,
   back,
 }: {
   title: string;
   subtitle?: ReactNode;
+  /** Buttons on the large-title row (ghost "+ Add" or an icon button; not filled brass). */
   actions?: ReactNode;
-  /** Overrides the default back link for this route; `null` hides it. */
-  back?:
-    | { to: string; label: string; onLinkClick?: (e: MouseEvent<HTMLAnchorElement>) => void }
-    | { onClick: () => void; label: string }
-    | null;
+  /** Compact controls in the sticky bar's right side (Select, Filters). Always visible. */
+  trailing?: ReactNode;
+  /** A row under the title: account/period chips, filter chips. */
+  accessory?: ReactNode;
+  /** Overrides the automatic back link; `null` hides it. */
+  back?: BackProp;
 }) {
-  const { pathname } = useLocation();
-  const backLink: typeof back = back === undefined ? BACK_LINKS[pathname] : back;
+  const autoBack = useAutoBack();
+  const backLink = back === undefined ? autoBack : back;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [compact, setCompact] = useState(false);
 
@@ -58,7 +89,7 @@ export function PageHeader({
         <span className="page-bar-title" aria-hidden="true">
           {title}
         </span>
-        <div className="page-bar-side" />
+        <div className="page-bar-side page-bar-trailing">{trailing}</div>
       </div>
       <div className="page-title-row">
         <div className="page-title-text">
@@ -67,6 +98,7 @@ export function PageHeader({
         </div>
         {actions && <div className="page-actions">{actions}</div>}
       </div>
+      {accessory && <div className="page-accessory">{accessory}</div>}
     </header>
   );
 }

@@ -18,7 +18,22 @@ export type IconName =
   | 'check'
   | 'close'
   | 'chat'
-  | 'repeat';
+  | 'repeat'
+  | 'bills'
+  | 'chevron-down'
+  | 'clock'
+  | 'alert'
+  | 'calendar'
+  | 'search'
+  | 'filter'
+  | 'edit'
+  | 'trash'
+  | 'archive'
+  | 'pause'
+  | 'play'
+  | 'swap'
+  | 'info'
+  | 'dots';
 
 const PATHS: Record<IconName, string> = {
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -41,6 +56,21 @@ const PATHS: Record<IconName, string> = {
   close: 'M6 6l12 12M18 6L6 18',
   chat: 'M4 5h16v11H9l-5 4z M8 9h8 M8 12h5',
   repeat: 'M17 2l3 3-3 3 M4 11V9a4 4 0 0 1 4-4h12 M7 22l-3-3 3-3 M20 13v2a4 4 0 0 1-4 4H4',
+  bills: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
+  'chevron-down': 'M6 9l6 6 6-6',
+  clock: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 7v5l3 2',
+  alert: 'M12 3l9.5 17h-19zM12 10v4M12 17.5h.01',
+  calendar: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4',
+  search: 'M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15zM16 16l5 5',
+  filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6',
+  archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
+  pause: 'M8 5v14M16 5v14',
+  play: 'M7 4l13 8-13 8z',
+  swap: 'M7 4v16l-3-3M17 20V4l3 3',
+  info: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 11v6M12 7.5h.01',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 
 export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
@@ -52,7 +82,7 @@ export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={name === 'more' ? 3.2 : 2}
+      strokeWidth={name === 'more' || name === 'dots' ? 3.2 : 2}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
