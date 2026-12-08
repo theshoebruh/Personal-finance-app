@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useApp } from '@/app/AppContext';
+import { useApp, useFinanceData } from '@/app/AppContext';
 import {
   TRANSACTION_STATUSES,
   TRANSACTION_STATUS_LABELS,
@@ -20,10 +20,69 @@ import {
   convertToTransfer,
 } from '@/services/transactionsService';
 import { Alert, Field } from '@/components/ui';
-import { AccountOptions, CategoryOptions } from '../shared';
+import { Icon } from '@/components/icons';
+import { Segmented } from '@/components/Segmented';
+import { CategoryPicker } from '@/features/categories/CategoryPicker';
+import { useHomeAccount } from '@/features/home/homeAccount';
+import { AccountOptions } from '../shared';
 import { TRANSFER_KIND_LABELS } from '@/domain/models';
+import { defaultAccountFor, isPersonalSpendable } from './txnFormat';
+import './transactions.css';
 
 const SIMPLE_TYPES: SimpleTransactionType[] = ['expense', 'income', 'refund', 'adjustment'];
+
+/** Move focus to the first field (in this order) that has an error. */
+function focusFirstError(errs: Record<string, string>, order: [key: string, id: string][]) {
+  const first = order.find(([key]) => errs[key]);
+  if (first) document.getElementById(first[1])?.focus();
+}
+
+/** The big amount field every form starts with ("R" prefix, decimal keypad). */
+function AmountField({
+  id,
+  value,
+  onChange,
+  error,
+}: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string | undefined;
+}) {
+  return (
+    <Field label="Amount (R)" htmlFor={id} error={error}>
+      <div className="txn-amount">
+        <span className="txn-amount-prefix" aria-hidden="true">
+          R
+        </span>
+        <input
+          id={id}
+          className="txn-amount-input"
+          inputMode="decimal"
+          autoComplete="off"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={!!error}
+          placeholder="0.00"
+        />
+      </div>
+    </Field>
+  );
+}
+
+/** Save (primary) and Cancel, stuck to the bottom of the sheet while the form scrolls. */
+function FormActions({ submit, onCancel }: { submit: string; onCancel: () => void }) {
+  return (
+    <div className="txn-form-actions">
+      <button type="button" className="btn" onClick={onCancel}>
+        Cancel
+      </button>
+      <button type="submit" className="btn btn-primary">
+        {submit}
+      </button>
+    </div>
+  );
+}
 
 export function TransactionForm({
   accounts,
@@ -43,8 +102,10 @@ export function TransactionForm({
   onCancel: () => void;
 }) {
   const { store } = useApp();
+  const data = useFinanceData();
+  const [homeAccountId] = useHomeAccount();
   const [accountId, setAccountId] = useState(
-    editing?.accountId ?? defaultAccountId ?? accounts.find((a) => a.active)?.id ?? '',
+    editing?.accountId ?? defaultAccountId ?? defaultAccountFor(accounts, homeAccountId),
   );
   const [type, setType] = useState<SimpleTransactionType>(
     (editing?.type as SimpleTransactionType | undefined) ?? 'expense',
@@ -62,9 +123,28 @@ export function TransactionForm({
   const [notes, setNotes] = useState(editing?.notes ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
 
   const account = accounts.find((a) => a.id === accountId);
   const categoryKind = type === 'income' ? 'income' : type === 'adjustment' ? undefined : 'expense';
+  const category = categories.find((c) => c.id === categoryId);
+  const otherType = type === 'refund' || type === 'adjustment';
+  // Open "More details" up front when editing something that uses them (set once, so it
+  // doesn't snap shut while you're changing the type inside it).
+  const [detailsOpen] = useState(
+    () =>
+      !!editing &&
+      (editing.type === 'refund' ||
+        editing.type === 'adjustment' ||
+        editing.status !== 'posted' ||
+        !!editing.notes?.trim()),
+  );
+
+  const changeType = (t: SimpleTransactionType) => {
+    if (t === type) return;
+    setType(t);
+    setCategoryId('');
+  };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -76,6 +156,12 @@ export function TransactionForm({
     if (!date) errs.date = 'Choose a date';
     if (!description.trim()) errs.description = 'Add a short description';
     setErrors(errs);
+    focusFirstError(errs, [
+      ['amount', 'tx-amount'],
+      ['description', 'tx-desc'],
+      ['account', 'tx-account'],
+      ['date', 'tx-date'],
+    ]);
     if (Object.keys(errs).length > 0 || cents === null) return;
     const input = {
       accountId,
@@ -103,12 +189,11 @@ export function TransactionForm({
 
   return (
     <form
-      className="panel form"
+      className="form txn-form"
       onSubmit={submit}
       noValidate
       aria-label={editing ? 'Edit transaction' : 'Add transaction'}
     >
-      <h2>{editing ? 'Edit transaction' : 'Add a transaction'}</h2>
       {editing && editing.source !== 'manual' && (
         <Alert tone="info">
           Imported from {editing.source.toUpperCase()}. The original description is kept:{' '}
@@ -116,114 +201,145 @@ export function TransactionForm({
         </Alert>
       )}
       {submitError && <Alert tone="negative">{submitError}</Alert>}
-      <div className="form-row">
-        <Field label="Type" htmlFor="tx-type">
-          <select
-            id="tx-type"
-            value={type}
-            onChange={(e) => {
-              setType(e.target.value as SimpleTransactionType);
-              setCategoryId('');
-            }}
-          >
-            {SIMPLE_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {TRANSACTION_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {type === 'adjustment' && (
-          <Field label="Direction" htmlFor="tx-dir">
-            <select
-              id="tx-dir"
-              value={direction}
-              onChange={(e) => setDirection(e.target.value as 'in' | 'out')}
-            >
-              <option value="in">Increase balance</option>
-              <option value="out">Decrease balance</option>
-            </select>
-          </Field>
+
+      <AmountField id="tx-amount" value={amount} onChange={setAmount} error={errors.amount} />
+
+      <div className="txn-kind">
+        <Segmented<SimpleTransactionType>
+          label="Money out or in"
+          block
+          value={type}
+          onChange={changeType}
+          options={[
+            { value: 'expense', label: 'Spent' },
+            { value: 'income', label: 'Received' },
+          ]}
+        />
+        {otherType && (
+          <p className="hint txn-kind-note">
+            {TRANSACTION_TYPE_LABELS[type]}
+            {type === 'adjustment' &&
+              (direction === 'in' ? ' · increases the balance' : ' · decreases the balance')}
+            . Change it under More details.
+          </p>
         )}
-        <Field label="Amount (R)" htmlFor="tx-amount" error={errors.amount}>
-          <input
-            id="tx-amount"
-            inputMode="decimal"
-            autoComplete="off"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            aria-invalid={!!errors.amount}
-            placeholder="0.00"
-          />
-        </Field>
-        <Field label="Date" htmlFor="tx-date" error={errors.date}>
-          <input id="tx-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
       </div>
-      <div className="form-row">
-        <Field label="Description" htmlFor="tx-desc" error={errors.description}>
-          <input
-            id="tx-desc"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            aria-invalid={!!errors.description}
-            autoComplete="off"
-            placeholder="e.g. Checkers groceries"
-          />
+
+      <Field label="Description" htmlFor="tx-desc" error={errors.description}>
+        <input
+          id="tx-desc"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          aria-invalid={!!errors.description}
+          autoComplete="off"
+          enterKeyHint="next"
+          placeholder="e.g. Checkers groceries"
+        />
+      </Field>
+
+      {type !== 'adjustment' && (
+        <Field
+          label="Category"
+          htmlFor="tx-cat"
+          hint={account ? `Showing ${account.workspace} categories` : undefined}
+        >
+          <button
+            id="tx-cat"
+            type="button"
+            className="txn-picker-button"
+            aria-haspopup="dialog"
+            aria-label={`Category: ${category?.name ?? 'Uncategorised'}`}
+            onClick={() => setPicking(true)}
+          >
+            <span className={category ? '' : 'muted'}>{category?.name ?? 'Uncategorised'}</span>
+            <Icon name="chevron-down" size={18} />
+          </button>
         </Field>
+      )}
+
+      <div className="txn-form-pair">
         <Field label="Account" htmlFor="tx-account" error={errors.account}>
           <select id="tx-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             <option value="">Choose…</option>
             <AccountOptions accounts={accounts} includeArchived={!!editing} />
           </select>
         </Field>
-      </div>
-      <div className="form-row">
-        {type !== 'adjustment' && (
-          <Field
-            label="Category"
-            htmlFor="tx-cat"
-            hint={account ? `Showing ${account.workspace} categories` : undefined}
-          >
-            <select id="tx-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">Uncategorised</option>
-              <CategoryOptions
-                categories={categories}
-                workspace={account?.workspace}
-                kind={categoryKind}
-              />
-            </select>
-          </Field>
-        )}
-        <Field
-          label="Status"
-          htmlFor="tx-status"
-          hint="Pending items are not in the posted balance."
-        >
-          <select
-            id="tx-status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as TransactionStatus)}
-          >
-            {TRANSACTION_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {TRANSACTION_STATUS_LABELS[s]}
-              </option>
-            ))}
-          </select>
+        <Field label="Date" htmlFor="tx-date" error={errors.date}>
+          <input id="tx-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
       </div>
-      <Field label="Notes (optional)" htmlFor="tx-notes">
-        <textarea id="tx-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
-      </Field>
-      <div className="btn-row">
-        <button type="submit" className="btn btn-primary">
-          {editing ? 'Save changes' : 'Add transaction'}
-        </button>
-        <button type="button" className="btn" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+
+      <details className="txn-more" open={detailsOpen}>
+        <summary>More details</summary>
+        <div className="txn-more-body">
+          <Field label="Type" htmlFor="tx-type">
+            <select
+              id="tx-type"
+              value={type}
+              onChange={(e) => changeType(e.target.value as SimpleTransactionType)}
+            >
+              {SIMPLE_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {TRANSACTION_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {type === 'adjustment' && (
+            <Field label="Direction" htmlFor="tx-dir">
+              <select
+                id="tx-dir"
+                value={direction}
+                onChange={(e) => setDirection(e.target.value as 'in' | 'out')}
+              >
+                <option value="in">Increase balance</option>
+                <option value="out">Decrease balance</option>
+              </select>
+            </Field>
+          )}
+          <Field
+            label="Status"
+            htmlFor="tx-status"
+            hint="Pending items are not in the posted balance."
+          >
+            <select
+              id="tx-status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as TransactionStatus)}
+            >
+              {TRANSACTION_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {TRANSACTION_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Notes (optional)" htmlFor="tx-notes">
+            <textarea
+              id="tx-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </Field>
+        </div>
+      </details>
+
+      <FormActions submit={editing ? 'Save changes' : 'Add transaction'} onCancel={onCancel} />
+
+      {picking && (
+        <CategoryPicker
+          title="Category"
+          categories={categories}
+          groups={data?.budgetGroups ?? []}
+          kind={categoryKind}
+          workspace={account?.workspace}
+          value={categoryId || null}
+          noneLabel="Uncategorised"
+          onSelect={(id) => setCategoryId(id ?? '')}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </form>
   );
 }
@@ -251,9 +367,19 @@ export function TransferForm({
   onCancel: () => void;
 }) {
   const { store } = useApp();
+  const [homeAccountId] = useHomeAccount();
   const active = accounts.filter((a) => a.active);
-  const [fromId, setFromId] = useState(initial?.fromAccountId ?? active[0]?.id ?? '');
-  const [toId, setToId] = useState(initial?.toAccountId ?? active[1]?.id ?? '');
+  // New transfers start from the everyday account, to savings (a non-spendable account) if any.
+  const [fromId, setFromId] = useState(
+    () => initial?.fromAccountId ?? defaultAccountFor(accounts, homeAccountId),
+  );
+  const [toId, setToId] = useState(() => {
+    if (initial) return initial.toAccountId;
+    const from = defaultAccountFor(accounts, homeAccountId);
+    const others = active.filter((a) => a.id !== from);
+    const personal = others.filter((a) => a.workspace === 'personal');
+    return (personal.find((a) => !isPersonalSpendable(a)) ?? personal[0] ?? others[0])?.id ?? '';
+  });
   const [amount, setAmount] = useState(initial ? centsToDecimalString(initial.amountCents) : '');
   const [date, setDate] = useState(initial?.date ?? today);
   const [notes, setNotes] = useState(initial?.notes ?? '');
@@ -272,6 +398,11 @@ export function TransferForm({
     if (fromId && fromId === toId) errs.to = 'Choose a different account';
     if (cents === null || cents <= 0) errs.amount = 'Enter an amount greater than zero';
     setErrors(errs);
+    focusFirstError(errs, [
+      ['amount', 'tr-amount'],
+      ['from', 'tr-from'],
+      ['to', 'tr-to'],
+    ]);
     if (Object.keys(errs).length > 0 || cents === null) return;
     try {
       if (editingTransferId) {
@@ -298,18 +429,16 @@ export function TransferForm({
 
   return (
     <form
-      className="panel form"
+      className="form txn-form"
       onSubmit={submit}
       noValidate
       aria-label={editing ? 'Edit transfer' : 'Add transfer'}
     >
-      <h2>{editing ? 'Edit transfer' : 'Transfer between your accounts'}</h2>
-      <p className="small muted">
-        Transfers move money between accounts you own. They are never counted as income or spending
-        — moving money to savings is saving, not an expense.
-      </p>
       {submitError && <Alert tone="negative">{submitError}</Alert>}
-      <div className="form-row">
+
+      <AmountField id="tr-amount" value={amount} onChange={setAmount} error={errors.amount} />
+
+      <div className="txn-transfer-accounts">
         <Field label="From" htmlFor="tr-from" error={errors.from}>
           <select
             id="tr-from"
@@ -321,6 +450,19 @@ export function TransferForm({
             <AccountOptions accounts={accounts} includeArchived={editing} />
           </select>
         </Field>
+        {!editing && (
+          <button
+            type="button"
+            className="icon-btn txn-swap"
+            aria-label="Swap accounts"
+            onClick={() => {
+              setFromId(toId);
+              setToId(fromId);
+            }}
+          >
+            <Icon name="swap" size={18} />
+          </button>
+        )}
         <Field label="To" htmlFor="tr-to" error={errors.to}>
           <select
             id="tr-to"
@@ -333,39 +475,27 @@ export function TransferForm({
           </select>
         </Field>
       </div>
-      {from && to && from.id !== to.id && (
-        <p className="small">
-          Recorded as: <strong>{TRANSFER_KIND_LABELS[transferKindFor(from, to)]}</strong>
-          {from.workspace !== to.workspace &&
-            ' — shown separately in business reports and excluded from combined income/expenses.'}
+      {from && to && from.id !== to.id ? (
+        <p className="hint txn-transfer-kind">
+          Recorded as <strong>{TRANSFER_KIND_LABELS[transferKindFor(from, to)]}</strong>
+          {from.workspace !== to.workspace
+            ? ', shown separately in business reports and left out of combined income and spending.'
+            : ': not income or spending, so moving money to savings is saving, not an expense.'}
+        </p>
+      ) : (
+        <p className="hint txn-transfer-kind">
+          Transfers move money between accounts you own. They never count as income or spending.
         </p>
       )}
-      <div className="form-row">
-        <Field label="Amount (R)" htmlFor="tr-amount" error={errors.amount}>
-          <input
-            id="tr-amount"
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            aria-invalid={!!errors.amount}
-            placeholder="0.00"
-          />
-        </Field>
-        <Field label="Date" htmlFor="tr-date">
-          <input id="tr-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
-      </div>
+
+      <Field label="Date" htmlFor="tr-date">
+        <input id="tr-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      </Field>
       <Field label="Notes (optional)" htmlFor="tr-notes">
         <input id="tr-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
-      <div className="btn-row">
-        <button type="submit" className="btn btn-primary">
-          {editing ? 'Save transfer' : 'Record transfer'}
-        </button>
-        <button type="button" className="btn" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+
+      <FormActions submit={editing ? 'Save transfer' : 'Record transfer'} onCancel={onCancel} />
     </form>
   );
 }
@@ -410,22 +540,20 @@ export function ConvertToTransferPanel({
   }
 
   return (
-    <section className="panel form" aria-label="Convert to transfer">
-      <h3 className="small">Is this a transfer between your own accounts?</h3>
-      <p className="small muted">
+    <section className="form txn-form" aria-label="Convert to transfer">
+      <h3 className="txn-convert-q">Is this a transfer between your own accounts?</h3>
+      <p className="hint">
         Transfers aren’t income or spending. If the other account already has the matching amount
         within 3 days, the two are linked; otherwise this becomes one side of a transfer.
       </p>
       {error && <Alert tone="negative">{error}</Alert>}
-      <div className="form-row">
-        <Field label={outgoing ? 'Transfer to' : 'Transfer from'} htmlFor="conv-account">
-          <select id="conv-account" value={otherId} onChange={(e) => setOtherId(e.target.value)}>
-            <option value="">Choose…</option>
-            <AccountOptions accounts={others} />
-          </select>
-        </Field>
-      </div>
-      <label className="check small">
+      <Field label={outgoing ? 'Transfer to' : 'Transfer from'} htmlFor="conv-account">
+        <select id="conv-account" value={otherId} onChange={(e) => setOtherId(e.target.value)}>
+          <option value="">Choose…</option>
+          <AccountOptions accounts={others} />
+        </select>
+      </Field>
+      <label className="check txn-check">
         <input
           type="checkbox"
           checked={recordOtherSide}
@@ -433,8 +561,13 @@ export function ConvertToTransferPanel({
         />
         If there’s no matching entry, record the other side in that account too
       </label>
-      <div className="btn-row">
-        <button type="button" className="btn" disabled={!otherId} onClick={() => void convert()}>
+      <div className="txn-form-actions">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!otherId}
+          onClick={() => void convert()}
+        >
           Convert to transfer
         </button>
       </div>

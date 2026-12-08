@@ -1,0 +1,98 @@
+/* Reports (Phase 1E): one view at a time behind a segmented control, sized for 390px. */
+
+.reports {
+  display: grid;
+  gap: var(--stack-gap);
+  min-width: 0;
+}
+.reports > * {
+  min-width: 0;
+}
+.reports > .card {
+  margin-bottom: 0;
+}
+.reports-caption {
+  margin: calc(-1 * var(--space-1)) 0 0;
+  font-size: var(--text-meta);
+  color: var(--color-text-faint);
+}
+.reports-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-meta);
+  line-height: 1.4;
+  color: var(--color-text-faint);
+}
+.report-goals .reports-note {
+  margin: 0 0 var(--space-3);
+}
+
+/* Trend: months toggle in the card header, spending in a neutral chart colour (not an error). */
+.reports-span {
+  flex: none;
+  min-height: 32px;
+}
+.reports-span button {
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  min-height: 26px;
+}
+.report-trend .bar-chart svg {
+  max-height: 220px;
+}
+.report-trend .bar-spending {
+  fill: var(--chart-2);
+}
+.report-trend .chart-key .tone-bg-negative {
+  background-color: var(--chart-2);
+}
+.report-trend .table-wrap,
+.report-categories .chart-table {
+  max-width: 100%;
+}
+.report-trend .chart-table,
+.report-categories .chart-table {
+  font-size: var(--text-sm);
+}
+
+/* Categories: donut centred, then tappable legend rows (each opens the matching transactions). */
+.report-categories .donut-row {
+  flex-direction: column;
+  align-items: center;
+}
+.report-categories .chart-legend {
+  display: none;
+}
+.report-cat-list {
+  margin-top: var(--space-3);
+}
+/* "Show breakdown as table" swaps the donut for the table: hide the rows too. */
+.report-categories .chart-block:has(.chart-table) ~ .report-cat-list {
+  display: none;
+}
+.report-cat-list .list-group {
+  margin: 0;
+}
+.report-cat-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+.report-cat-pct {
+  min-width: 3ch;
+  text-align: right;
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+}
+
+/* Goals: slim pill bars. */
+.report-goals .budget-bar-track svg {
+  height: 8px;
+  border-radius: var(--radius-pill);
+}
+/* "Other" has no chevron: keep its amount in line with the linked rows. */
+.report-cat-static .report-cat-value {
+  margin-right: 24px;
+}

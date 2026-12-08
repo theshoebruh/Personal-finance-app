@@ -147,35 +147,142 @@ export function Alert({
   );
 }
 
-export function Badge({
-  kind = 'default',
-  children,
-}: {
-  kind?: 'default' | 'forecast' | 'actual' | 'warning' | 'negative' | 'demo';
-  children: ReactNode;
-}) {
-  return <span className={kind === 'default' ? 'badge' : `badge badge-${kind}`}>{children}</span>;
+export type BadgeKind =
+  | 'default'
+  | 'forecast'
+  | 'actual'
+  | 'warning'
+  | 'negative'
+  | 'demo'
+  // Status pills (always text plus a glyph, never colour alone):
+  | 'paid'
+  | 'pending'
+  | 'due'
+  | 'late'
+  | 'unseen'
+  // Tags:
+  | 'neutral'
+  | 'positive'
+  | 'info';
+
+const BADGE_GLYPHS: Partial<Record<BadgeKind, IconName>> = {
+  paid: 'check',
+  pending: 'clock',
+  due: 'calendar',
+  late: 'alert',
+};
+
+/**
+ * Small pill. Status kinds carry their own glyph: `paid` (check, green), `pending` (clock, blue),
+ * `due` (calendar, amber, e.g. "Due 11 Dec"), `late` (alert, coral, "Late" / "Over"), `unseen`
+ * (dashed outline, "Not seen yet"). Tags: `neutral` (Business, Personal), `positive`, `info`.
+ * Keep the words in `children`: colour is never the only signal.
+ */
+export function Badge({ kind = 'default', children }: { kind?: BadgeKind; children: ReactNode }) {
+  const glyph = BADGE_GLYPHS[kind];
+  return (
+    <span className={kind === 'default' ? 'badge' : `badge badge-${kind}`}>
+      {glyph && <Icon name={glyph} size={12} />}
+      {children}
+    </span>
+  );
 }
 
+/**
+ * Empty state: optional icon tile, a title, up to two lines of body (children) and one action
+ * (`action`, usually a secondary `.btn` or a Link styled as one).
+ */
 export function Empty({
   title,
   icon,
   children,
+  action,
+  compact = false,
 }: {
   title: string;
   icon?: IconName;
   children?: ReactNode;
+  action?: ReactNode;
+  /** A single muted line, no icon: for a card that simply lists nothing yet. */
+  compact?: boolean;
 }) {
   return (
-    <div className="empty">
-      {icon && (
+    <div className={compact ? 'empty empty-compact' : 'empty'}>
+      {icon && !compact && (
         <span className="empty-icon">
-          <Icon name={icon} size={26} />
+          <Icon name={icon} size={24} />
         </span>
       )}
       <h3>{title}</h3>
       {children}
+      {action && <div className="empty-action">{action}</div>}
     </div>
+  );
+}
+
+/**
+ * A shimmer placeholder block (static under reduced motion). Decorative: wrap a group of them
+ * in `SkeletonGroup`, which announces "Loading…" once.
+ */
+export function Skeleton({
+  shape = 'line',
+  width,
+  height,
+  className = '',
+}: {
+  /** line 14px · title 30px · hero 180px · card 108px · row 56px (avatar + two lines) · circle. */
+  shape?: 'line' | 'title' | 'hero' | 'card' | 'row' | 'circle';
+  width?: number | string;
+  height?: number | string;
+  className?: string;
+}) {
+  if (shape === 'row') {
+    return (
+      <span className={`skeleton-row ${className}`.trim()} aria-hidden="true">
+        <span className="skeleton skeleton-circle" />
+        <span className="skeleton-row-lines">
+          <span className="skeleton skeleton-line" style={{ width: '62%' }} />
+          <span className="skeleton skeleton-line skeleton-line-sm" style={{ width: '38%' }} />
+        </span>
+        <span className="skeleton skeleton-line" style={{ width: 64 }} />
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`skeleton skeleton-${shape} ${className}`.trim()}
+      style={width !== undefined || height !== undefined ? { width, height } : undefined}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** Wraps skeleton blocks: one `role="status"` with a screen-reader label. */
+export function SkeletonGroup({
+  label = 'Loading…',
+  children,
+  className = '',
+}: {
+  label?: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`skeleton-group ${className}`.trim()} role="status">
+      <span className="visually-hidden">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** Skeleton rows for a list that is loading (default 4). */
+export function SkeletonList({ rows = 4 }: { rows?: number }) {
+  return (
+    <span className="skeleton-list" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <Skeleton key={i} shape="row" />
+      ))}
+    </span>
   );
 }
 

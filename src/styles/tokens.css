@@ -1,11 +1,18 @@
-/* Design tokens. Dark is the default (and currently only) theme: midnight navy, brass actions. */
+/*
+ * Design tokens. Dark is the default (and currently only) theme: midnight navy, brass actions.
+ * Components and feature CSS use these roles only, never raw colours, so a light theme can be
+ * added later by overriding the role tokens in one block.
+ */
 :root {
   color-scheme: dark;
 
+  /* ---------------------------------------------------------------- Colour roles */
   --color-bg: #0a0f1c;
   --color-surface: #111829;
   --color-surface-2: #172036;
   --color-surface-3: #202b45;
+  /* Recessed wells: totals rows, inputs sitting on a card. */
+  --color-surface-inset: rgba(10, 15, 28, 0.45);
   --color-border: #222d48;
   --color-border-strong: #33415f;
   /* Hairlines and the top-edge highlight that gives cards their depth. */
@@ -13,14 +20,15 @@
   --color-highlight: rgba(255, 255, 255, 0.05);
   --color-text: #eef1f8;
   --color-text-muted: #a3adc4;
-  /* 4.5:1 or better on every surface up to --color-surface-2. */
-  --color-text-faint: #8591ad;
+  /* 5:1 or better on every surface, --color-surface-3 included (the old #8591ad failed there). */
+  --color-text-faint: #8e9ab5;
 
   /* Brass marks what you can act on: primary buttons, the active tab, links. */
   --color-accent: #f0bf5a;
   --color-accent-strong: #e5ad3c;
   --color-accent-contrast: #2a1d02;
   --color-accent-bg: rgba(240, 191, 90, 0.12);
+  --color-accent-ring: rgba(240, 191, 90, 0.28);
   --color-link: #f3cd7f;
   /* Green and coral only ever mean money in / on track and money out / over. */
   --color-positive: #3ddc97;
@@ -30,11 +38,23 @@
   --color-forecast: #b9b0f5;
   --color-focus: #f3cd7f;
 
+  /* Tints (12%) for pills, alerts and selected rows. */
   --color-negative-bg: rgba(255, 123, 114, 0.12);
   --color-warning-bg: rgba(245, 184, 74, 0.12);
   --color-info-bg: rgba(57, 135, 229, 0.14);
   --color-positive-bg: rgba(61, 220, 151, 0.12);
   --color-forecast-bg: rgba(185, 176, 245, 0.12);
+  --color-neutral-bg: rgba(163, 173, 196, 0.1);
+  /* Tone borders at 30-40% for alerts and destructive buttons. */
+  --color-negative-border: rgba(255, 123, 114, 0.4);
+  --color-warning-border: rgba(245, 184, 74, 0.3);
+  --color-info-border: rgba(141, 184, 239, 0.3);
+  --color-positive-border: rgba(61, 220, 151, 0.3);
+
+  /* Scrims and translucent bars. */
+  --color-scrim: rgba(3, 6, 14, 0.6);
+  --color-bar-bg: rgba(12, 18, 32, 0.84);
+  --color-bar-bg-compact: rgba(10, 15, 28, 0.82);
 
   /* Chart categories, in fixed order (checked for colour-blind separation on --color-surface). */
   --chart-1: #3987e5;
@@ -43,11 +63,23 @@
   --chart-4: #c98500;
   --chart-5: #d55181;
   --chart-6: #9085e9;
-  --chart-other: #5b6683;
-  --chart-track: var(--color-surface-3);
+  /* 3.96:1 on surface, 3.63:1 on surface-2 (was #5b6683: 3.10 / 2.83). */
+  --chart-other: #6b7796;
+  /* Visible on every surface, never competes with a segment. */
+  --chart-track: rgba(163, 173, 196, 0.14);
   --chart-grid: #26324f;
   --chart-axis: #3a4a70;
 
+  /*
+   * Budget group colours. Used only for ring strokes, swatches, glows and a 3px leading bar,
+   * never for text (so they need no text contrast and never read as positive/negative).
+   */
+  --group-needs: var(--chart-1);
+  --group-wants: var(--chart-2);
+  --group-savings: var(--chart-3);
+  --group-buffer: var(--chart-5);
+
+  /* ---------------------------------------------------------------- Type */
   /* Inter for reading, Bebas Neue for display (both self-hosted, see fonts.css). */
   --font-sans:
     'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI',
@@ -57,57 +89,112 @@
     Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
 
-  --text-2xs: 0.6875rem;
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-md: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.875rem;
-  --text-hero: clamp(2.25rem, 9vw, 3.25rem);
-  /* Bebas Neue sizes: it is condensed and all caps, so it runs larger than Inter. */
-  --display-sm: 1.5rem;
-  --display-md: 2rem;
-  --display-lg: 2.75rem;
+  --text-2xs: 0.6875rem; /* 11: tab labels only */
+  --text-xs: 0.75rem; /* 12: meta, captions, pills, micro-labels */
+  --text-meta: 0.8125rem; /* 13: list meta lines, hints */
+  --text-sm: 0.875rem; /* 14: secondary lines, legend, small buttons */
+  --text-btn: 0.9375rem; /* 15: buttons */
+  --text-md: 1rem; /* 16: body, list titles, inputs */
+  --text-lg: 1.125rem; /* 18: emphasised row amounts, card titles */
+  --text-xl: 1.25rem; /* 20: section titles */
+  --text-2xl: 1.5rem; /* 24 */
 
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
-  --space-7: 3rem;
+  /*
+   * Bebas Neue sizes. Bebas is only for the page large title, the hero balance, ring/donut
+   * centre figures and the sheet title. It has no tabular figures: never use it in columns.
+   */
+  --display-sm: 1.75rem; /* 28: ring / donut centre */
+  --display-md: 2rem; /* 32: sheet title, compact page titles */
+  --display-lg: 2.25rem; /* 36: page large title */
+  --display-hero: clamp(2.75rem, 15cqi, 3.75rem); /* the balance */
+  /** @deprecated alias, use --display-hero. */
+  --text-hero: var(--display-hero);
 
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 22px;
+  --leading-tight: 1.15;
+  --leading-snug: 1.3;
+  --leading-body: 1.45;
+  --weight-regular: 400;
+  --weight-medium: 520;
+  --weight-semibold: 600;
+  --weight-bold: 680;
+
+  /* ---------------------------------------------------------------- Spacing (4px base) */
+  --space-1: 0.25rem; /* 4 */
+  --space-2: 0.5rem; /* 8 */
+  --space-3: 0.75rem; /* 12 */
+  --space-4: 1rem; /* 16 */
+  --space-5: 1.25rem; /* 20 (was 24) */
+  --space-6: 1.5rem; /* 24 (was 32) */
+  --space-7: 2rem; /* 32 (was 48) */
+  --gutter: 16px; /* page side padding */
+  --card-pad: 14px; /* phone card padding (20px at >= 700px) */
+  --stack-gap: 12px; /* between cards */
+  --row-pad-y: 10px; /* list rows */
+
+  /* ---------------------------------------------------------------- Radii */
+  --radius-sm: 8px; /* pills inside rows, swatches, small buttons */
+  --radius-md: 12px; /* buttons, inputs, segmented */
+  --radius-lg: 18px; /* cards */
+  --radius-xl: 24px; /* sheets */
   --radius-pill: 999px;
+  --sheet-radius: var(--radius-xl);
 
-  /* Depth: a highlight along the top edge plus a soft shadow underneath. */
-  --shadow-card:
-    inset 0 1px 0 var(--color-highlight), 0 1px 2px rgba(0, 0, 0, 0.35),
-    0 12px 28px -18px rgba(0, 0, 0, 0.7);
+  /* ---------------------------------------------------------------- Elevation */
+  /* Flat card: hairline border plus the top highlight. No drop shadow on a near-black page. */
+  --shadow-card: inset 0 1px 0 var(--color-highlight);
+  /* Raised: hero, sheets, the tab bar's Add button. */
   --shadow-raised:
     inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 6px rgba(0, 0, 0, 0.35),
     0 24px 48px -20px rgba(0, 0, 0, 0.8);
   --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0) 45%);
 
-  /* Motion: short, eased out, transform and opacity only. Off under prefers-reduced-motion. */
+  /* ---------------------------------------------------------------- Layering */
+  --z-bar: 20; /* sticky page bar, tab bar, sticky action bars */
+  --z-toast: 50;
+  --z-sheet: 60;
+  --z-dialog: 100; /* confirm dialogs sit above sheets */
+
+  /* ---------------------------------------------------------------- Motion */
+  /* Short, eased out, transform and opacity only. Collapsed to ~0 under reduced motion. */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-fast: 150ms;
-  --dur-med: 260ms;
-  --dur-slow: 400ms;
-  --stagger: 45ms;
+  --dur-med: 240ms;
+  --dur-slow: 360ms;
+  --dur-sheet-in: 300ms;
+  --dur-sheet-out: 200ms;
+  --stagger: 40ms;
 
-  --touch-target: 44px;
+  /* ---------------------------------------------------------------- Touch and layout */
+  --touch-min: 44px; /* every tappable thing is at least 44x44 */
+  /** Alias kept for existing CSS. */
+  --touch-target: var(--touch-min);
+  --button-sm: 34px;
+  --button-md: 44px;
   --button-lg: 50px;
+  --input-h: 48px;
+  --tabbar-h: 56px;
+  /** Alias kept for existing CSS. */
+  --bottom-nav-height: var(--tabbar-h);
+  /* How far the raised Add button pokes above the tab bar. */
+  --tabbar-overhang: 28px;
   --sidebar-width: 236px;
-  --bottom-nav-height: 60px;
   --content-max: 1200px;
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+}
+
+/* Reduced motion: durations collapse so transitions resolve instantly (see also app.css). */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0.01ms;
+    --dur-med: 0.01ms;
+    --dur-slow: 0.01ms;
+    --dur-sheet-in: 0.01ms;
+    --dur-sheet-out: 0.01ms;
+    --stagger: 0ms;
+  }
 }

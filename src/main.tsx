@@ -9,6 +9,7 @@ import { UpdatePrompt } from '@/app/UpdatePrompt';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, SYNC_ENABLED } from '@/app/env';
 import { createSupabaseBrowserClient } from '@/data/sync/supabaseClient';
 import '@/styles/app.css';
+import '@/styles/components.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Root element missing');

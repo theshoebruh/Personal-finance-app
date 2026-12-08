@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
 import { useApp } from '@/app/AppContext';
 import type { FinanceData } from '@/app/AppContext';
 import { groupIdForCategory } from '@/domain/calculations/buckets';
@@ -18,19 +18,35 @@ import {
   saveSubscription,
   setSubscriptionActive,
 } from '@/services/subscriptionsService';
-import { Badge, Card, DateText, Empty, Field, Loading, Money, useStatus } from '@/components/ui';
-import { useConfirm } from '@/components/ConfirmDialog';
+import { Badge, DateText, Empty, Field, Loading, Money, useStatus } from '@/components/ui';
+import { ActionSheet, type SheetAction } from '@/components/ActionSheet';
+import { Icon } from '@/components/icons';
 import { PageHeader } from '@/components/PageHeader';
-import { CategoryOptions } from '../shared';
+import { Sheet } from '@/components/Sheet';
+import { StickyActions } from '@/components/StickyActions';
+import { CategoryPicker } from '../categories/CategoryPicker';
 import { groupColour, useBuckets } from '../home/useBuckets';
+import './subscriptions.css';
 
 type Run = ReturnType<typeof useStatus>['run'];
 
 const FREQUENCY_WORDS: Record<SubscriptionInput['frequency'], string> = {
-  weekly: 'weekly',
-  monthly: 'monthly',
-  yearly: 'yearly',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  yearly: 'Yearly',
 };
+
+/** Suggestions shown before "Show all". */
+const SUGGESTIONS_SHOWN = 3;
+
+const frequencyWord = (r: RecurringRule) =>
+  r.frequency === 'weekly' || r.frequency === 'monthly' || r.frequency === 'yearly'
+    ? FREQUENCY_WORDS[r.frequency]
+    : r.frequency;
+
+/** The group swatch colour as a `.dot` custom property. */
+const dotStyle = (g: BudgetGroup) =>
+  ({ '--dot': `var(--chart-${groupColour(g)})` }) as CSSProperties;
 
 /** The group an item's category counts in, for the label and colour. */
 function useGroupOf(data: FinanceData) {
@@ -45,38 +61,54 @@ function useGroupOf(data: FinanceData) {
   };
 }
 
-function StatusBadge({ row }: { row: SubscriptionRow }) {
-  const labels: Record<SubscriptionState, React.ReactNode> = {
-    paid: (
-      <Badge kind="actual">
-        Paid{row.transaction && <> {formatShort(row.transaction.date)}</>}
-      </Badge>
-    ),
-    pending: <Badge kind="forecast">Pending</Badge>,
-    marked_paid: <Badge kind="actual">Marked paid</Badge>,
-    due: <Badge>Due {row.dueDate && formatShort(row.dueDate)}</Badge>,
-    late: <Badge kind="warning">Not seen yet</Badge>,
-    not_due: <Badge>Not due this period</Badge>,
-    paused: <Badge>Paused</Badge>,
-  };
-  return <>{labels[row.state]}</>;
-}
-
 const formatShort = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+
+function StatusBadge({ row }: { row: SubscriptionRow }) {
+  switch (row.state) {
+    case 'paid':
+      return (
+        <Badge kind="paid">
+          Paid{row.transaction && <> {formatShort(row.transaction.date)}</>}
+        </Badge>
+      );
+    case 'pending':
+      return <Badge kind="pending">Pending</Badge>;
+    case 'marked_paid':
+      return <Badge kind="paid">Marked paid</Badge>;
+    case 'due':
+      return <Badge kind="due">Due {row.dueDate && formatShort(row.dueDate)}</Badge>;
+    case 'late':
+      return <Badge kind="late">Not seen yet</Badge>;
+    case 'not_due':
+      return <Badge kind="neutral">Not due this period</Badge>;
+    case 'paused':
+      return <Badge kind="neutral">Paused</Badge>;
+  }
+}
+
+function GroupLabel({ group }: { group: BudgetGroup | null }) {
+  return group ? (
+    <span className="bill-group">
+      <span className="dot" style={dotStyle(group)} aria-hidden="true" /> {group.name}
+    </span>
+  ) : (
+    <span>no group</span>
+  );
+}
 
 function SubscriptionForm({
   data,
   rule,
   today,
   onDone,
-  onCancel,
+  onClose,
 }: {
   data: FinanceData;
   rule: RecurringRule | null;
   today: string;
   onDone: (msg: string) => void;
-  onCancel: () => void;
+  onClose: () => void;
 }) {
   const { store } = useApp();
   const [name, setName] = useState(rule?.name ?? '');
@@ -88,7 +120,9 @@ function SubscriptionForm({
   );
   const [dueDate, setDueDate] = useState(rule?.startDate ?? today);
   const [categoryId, setCategoryId] = useState(rule?.categoryId ?? '');
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const groupOf = useGroupOf(data);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -112,14 +146,26 @@ function SubscriptionForm({
   }
 
   const id = rule?.id ?? 'new';
+  const formId = `sub-form-${id}`;
+  const category = data.categories.find((c) => c.id === categoryId);
+  const group = groupOf(categoryId || undefined);
   return (
-    <form
-      className="card stack"
-      aria-label={rule ? `Edit ${rule.name}` : 'Add a subscription'}
-      onSubmit={(e) => void submit(e)}
+    <Sheet
+      title={rule ? `Edit ${rule.name}` : 'Add a bill'}
+      onClose={onClose}
+      size="full"
+      footer={
+        <button type="submit" form={formId} className="btn btn-primary btn-lg btn-block">
+          {rule ? 'Save changes' : 'Add to list'}
+        </button>
+      }
     >
-      <h2>{rule ? `Edit ${rule.name}` : 'Add a subscription or bill'}</h2>
-      <div className="form-grid">
+      <form
+        id={formId}
+        className="bill-form"
+        aria-label={rule ? `Edit ${rule.name}` : 'Add a subscription'}
+        onSubmit={(e) => void submit(e)}
+      >
         <Field label="Name" htmlFor={`sub-name-${id}`}>
           <input
             id={`sub-name-${id}`}
@@ -128,25 +174,28 @@ function SubscriptionForm({
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <Field label="Amount (R)" htmlFor={`sub-amount-${id}`}>
-          <input
-            id={`sub-amount-${id}`}
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-          />
-        </Field>
-        <Field label="How often" htmlFor={`sub-freq-${id}`}>
-          <select
-            id={`sub-freq-${id}`}
-            value={frequency}
-            onChange={(e) => setFrequency(e.target.value as SubscriptionInput['frequency'])}
-          >
-            <option value="monthly">Monthly</option>
-            <option value="yearly">Yearly</option>
-            <option value="weekly">Weekly</option>
-          </select>
-        </Field>
+        <div className="bill-form-pair">
+          <Field label="Amount (R)" htmlFor={`sub-amount-${id}`}>
+            <input
+              id={`sub-amount-${id}`}
+              inputMode="decimal"
+              value={amount}
+              placeholder="0,00"
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </Field>
+          <Field label="How often" htmlFor={`sub-freq-${id}`}>
+            <select
+              id={`sub-freq-${id}`}
+              value={frequency}
+              onChange={(e) => setFrequency(e.target.value as SubscriptionInput['frequency'])}
+            >
+              <option value="monthly">Monthly</option>
+              <option value="yearly">Yearly</option>
+              <option value="weekly">Weekly</option>
+            </select>
+          </Field>
+        </div>
         <Field
           label="Date it goes off"
           htmlFor={`sub-date-${id}`}
@@ -159,35 +208,42 @@ function SubscriptionForm({
             onChange={(e) => setDueDate(e.target.value)}
           />
         </Field>
-        <Field
-          label="Category"
-          htmlFor={`sub-cat-${id}`}
-          hint="Decides whether it counts as a Need, Want, …"
-        >
-          <select
-            id={`sub-cat-${id}`}
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
+        <div className="field">
+          <span className="bill-form-label" id={`sub-cat-label-${id}`}>
+            Category
+          </span>
+          <button
+            type="button"
+            className="bill-cat-button"
+            aria-haspopup="dialog"
+            aria-label={`Category: ${category?.name ?? 'No category'}`}
+            onClick={() => setPicking(true)}
           >
-            <option value="">No category</option>
-            <CategoryOptions categories={data.categories} workspace="personal" kind="expense" />
-          </select>
-        </Field>
-      </div>
-      {error && (
-        <p className="small negative" role="alert">
-          {error}
-        </p>
+            <span className="bill-cat-name">{category?.name ?? 'No category'}</span>
+            {group && <GroupLabel group={group} />}
+            <Icon name="chevron-right" size={16} />
+          </button>
+          <span className="hint">Decides whether it counts as a Need, Want, …</span>
+        </div>
+        {error && (
+          <p className="small negative" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+      {picking && (
+        <CategoryPicker
+          title="Category"
+          categories={data.categories}
+          groups={data.budgetGroups}
+          kind="expense"
+          workspace="personal"
+          value={categoryId || null}
+          onSelect={(cid) => setCategoryId(cid ?? '')}
+          onClose={() => setPicking(false)}
+        />
       )}
-      <div className="btn-row">
-        <button type="submit" className="btn btn-primary">
-          {rule ? 'Save changes' : 'Add to list'}
-        </button>
-        <button type="button" className="btn" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </Sheet>
   );
 }
 
@@ -195,122 +251,118 @@ function ItemRow({
   row,
   group,
   run,
-  onEdit,
+  onOpen,
 }: {
   row: SubscriptionRow;
   group: BudgetGroup | null;
   run: Run;
-  onEdit: () => void;
+  onOpen: () => void;
 }) {
   const { store } = useApp();
-  const confirm = useConfirm();
   const r = row.rule;
-  const freq =
-    r.frequency === 'weekly' || r.frequency === 'monthly' || r.frequency === 'yearly'
-      ? FREQUENCY_WORDS[r.frequency]
-      : r.frequency;
+  const canMarkPaid = (row.state === 'due' || row.state === 'late') && row.dueDate;
   return (
-    <li className="sub-row" data-state={row.state}>
-      <div className="primary">
-        <div className="title">
-          {r.name} <StatusBadge row={row} />
-        </div>
-        <div className="meta">
-          {freq}
-          {row.state === 'late' && row.dueDate && (
-            <>
-              {' '}
-              · was due <DateText date={row.dueDate} />
-            </>
-          )}
-          {row.state === 'not_due' && row.nextDue && (
-            <>
-              {' '}
-              · next <DateText date={row.nextDue} />
-            </>
-          )}
-          {' · '}
-          {group ? (
-            <span className="sub-group">
-              <span className={`swatch chart-${groupColour(group)}`} aria-hidden="true" />{' '}
-              {group.name}
-            </span>
-          ) : (
-            <span className="faint">no group</span>
-          )}
-        </div>
-        <div className="btn-row sub-actions">
-          {(row.state === 'due' || row.state === 'late') && row.dueDate && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() =>
-                void run(
-                  () => setOccurrenceSettled(store, r.id, row.dueDate!, true),
-                  `${r.name} marked as paid`,
-                )
-              }
-            >
-              Mark paid
-            </button>
-          )}
-          {row.state === 'marked_paid' && row.dueDate && (
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              onClick={() =>
-                void run(
-                  () => setOccurrenceSettled(store, r.id, row.dueDate!, false),
-                  `${r.name} no longer marked paid`,
-                )
-              }
-            >
-              Undo paid
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            aria-label={`Edit ${r.name}`}
-            onClick={onEdit}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={() =>
-              void run(
-                () => setSubscriptionActive(store, r.id, !r.active),
-                r.active ? `${r.name} paused` : `${r.name} resumed`,
-              )
-            }
-          >
-            {r.active ? 'Pause' : 'Resume'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            aria-label={`Delete ${r.name}`}
-            onClick={() =>
-              void (async () => {
-                const ok = await confirm({
-                  title: `Delete ${r.name}?`,
-                  message: 'It comes off the list. Your transactions aren’t touched.',
-                  confirmLabel: 'Delete',
-                  danger: true,
-                });
-                if (ok) await run(() => deleteRecurringRule(store, r.id), `${r.name} deleted`);
-              })()
-            }
-          >
-            Delete
-          </button>
-        </div>
-      </div>
-      <Money cents={r.amountCents} />
+    <li className="list-group-item bill-item" data-state={row.state}>
+      <button type="button" className="list-row bill-row" aria-haspopup="dialog" onClick={onOpen}>
+        <span className="list-row-main">
+          <span className="list-row-title">{r.name}</span>
+          <span className="list-row-sub bill-meta">
+            <StatusBadge row={row} />
+            {canMarkPaid && (
+              <>
+                {' '}
+                <Money cents={r.amountCents} />
+              </>
+            )}
+            {row.state === 'late' && row.dueDate && <> · was due {formatShort(row.dueDate)}</>}
+            {row.state === 'not_due' && row.nextDue && <> · next {formatShort(row.nextDue)}</>}
+            {/* Rows with a Mark paid button are narrower: the frequency is in the row's sheet. */}
+            {!canMarkPaid && <> · {frequencyWord(r)}</>}
+            {' · '}
+            <GroupLabel group={group} />
+          </span>
+        </span>
+        {!canMarkPaid && (
+          <span className="list-row-trail">
+            <Money cents={r.amountCents} />
+          </span>
+        )}
+      </button>
+      {canMarkPaid && (
+        <button
+          type="button"
+          className="btn btn-sm bill-quick"
+          onClick={() =>
+            void run(
+              () => setOccurrenceSettled(store, r.id, row.dueDate!, true),
+              `${r.name} marked as paid`,
+            )
+          }
+        >
+          Mark paid
+        </button>
+      )}
     </li>
   );
+}
+
+function rowActions(
+  row: SubscriptionRow,
+  store: ReturnType<typeof useApp>['store'],
+  run: Run,
+  onEdit: () => void,
+): SheetAction[] {
+  const r = row.rule;
+  const actions: SheetAction[] = [];
+  if ((row.state === 'due' || row.state === 'late') && row.dueDate) {
+    actions.push({
+      label: 'Mark paid',
+      icon: 'check',
+      onSelect: () =>
+        void run(
+          () => setOccurrenceSettled(store, r.id, row.dueDate!, true),
+          `${r.name} marked as paid`,
+        ),
+    });
+  }
+  if (row.state === 'marked_paid' && row.dueDate) {
+    actions.push({
+      label: 'Undo paid',
+      icon: 'swap',
+      onSelect: () =>
+        void run(
+          () => setOccurrenceSettled(store, r.id, row.dueDate!, false),
+          `${r.name} no longer marked paid`,
+        ),
+    });
+  }
+  actions.push(
+    { label: 'Edit', ariaLabel: `Edit ${r.name}`, icon: 'edit', onSelect: onEdit },
+    {
+      label: r.active ? 'Pause' : 'Resume',
+      icon: r.active ? 'pause' : 'play',
+      onSelect: () =>
+        void run(
+          () => setSubscriptionActive(store, r.id, !r.active),
+          r.active ? `${r.name} paused` : `${r.name} resumed`,
+        ),
+    },
+    {
+      label: 'Delete',
+      ariaLabel: `Delete ${r.name}`,
+      icon: 'trash',
+      tone: 'danger',
+      confirm: {
+        title: `Delete ${r.name}?`,
+        message: 'It comes off the list. Your transactions aren’t touched.',
+        confirmLabel: 'Delete',
+      },
+      onSelect: async () => {
+        await run(() => deleteRecurringRule(store, r.id), `${r.name} deleted`);
+      },
+    },
+  );
+  return actions;
 }
 
 export function SubscriptionsPage() {
@@ -318,6 +370,8 @@ export function SubscriptionsPage() {
   const buckets = useBuckets();
   const { run, statusNode } = useStatus();
   const [editing, setEditing] = useState<RecurringRule | 'new' | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [allSuggestions, setAllSuggestions] = useState(false);
   const data = buckets?.data;
   const groupOf = useGroupOf(
     data ?? ({ budgetGroups: [], categories: [] } as unknown as FinanceData),
@@ -348,6 +402,7 @@ export function SubscriptionsPage() {
     data.categories,
     today,
   );
+  const shownSuggestions = allSuggestions ? suggestions : suggestions.slice(0, SUGGESTIONS_SHOWN);
 
   // Monthly cost per group.
   const perGroup = new Map<string, { group: BudgetGroup | null; cents: number }>();
@@ -359,75 +414,105 @@ export function SubscriptionsPage() {
     e.cents += r.monthlyCents;
     perGroup.set(key, e);
   }
-
-  const form = editing && (
-    <SubscriptionForm
-      key={editing === 'new' ? 'new' : editing.id}
-      data={data}
-      rule={editing === 'new' ? null : editing}
-      today={today}
-      onDone={(msg) =>
-        void run(async () => {
-          setEditing(null);
-        }, msg)
-      }
-      onCancel={() => setEditing(null)}
-    />
-  );
+  const periodCents = totals.paidCents + totals.toComeCents;
+  const paidShare = periodCents > 0 ? Math.round((totals.paidCents / periodCents) * 100) : 0;
+  const menuRow = menuFor ? rows.find((r) => r.rule.id === menuFor) : undefined;
 
   return (
     <>
       <PageHeader
-        title="Subscriptions"
+        title="Bills"
         subtitle={
           <>
-            Subscriptions and bills this period · <DateText date={period.start} /> –{' '}
-            <DateText date={period.end} />
+            This period · {formatShort(period.start)} – {formatShort(period.end)}
           </>
         }
       />
 
       {rows.length > 0 && (
-        <Card className="sub-summary">
-          <div className="totals-row">
+        <section className="card bills-summary" aria-label="Summary">
+          <dl className="bills-totals">
             <div>
-              <span className="totals-label">A month</span>
-              <Money cents={totals.monthlyCents} />
+              <dt>A month</dt>
+              <dd>
+                <Money cents={totals.monthlyCents} />
+              </dd>
             </div>
             <div>
-              <span className="totals-label">Paid this period</span>
-              <Money cents={totals.paidCents} />
+              <dt>Paid this period</dt>
+              <dd>
+                <Money cents={totals.paidCents} />
+              </dd>
             </div>
             <div>
-              <span className="totals-label">Still to come</span>
-              <Money cents={totals.toComeCents} />
+              <dt>Still to come</dt>
+              <dd>
+                <Money cents={totals.toComeCents} />
+              </dd>
             </div>
-          </div>
+          </dl>
+          {periodCents > 0 && (
+            <div
+              className="bills-progress"
+              role="img"
+              aria-label={`${paidShare}% of this period’s bills paid`}
+            >
+              <span style={{ width: `${paidShare}%` }} />
+            </div>
+          )}
           {perGroup.size > 0 && (
-            <ul className="sub-groups">
+            <ul className="bills-groups" aria-label="A month by group">
               {[...perGroup.values()]
                 .sort((a, b) => b.cents - a.cents)
                 .map(({ group, cents }) => (
                   <li key={group?.id ?? 'none'}>
-                    {group ? (
-                      <span className={`swatch chart-${groupColour(group)}`} aria-hidden="true" />
-                    ) : null}{' '}
+                    {group && <span className="dot" style={dotStyle(group)} aria-hidden="true" />}
                     {group?.name ?? 'No group'} <Money cents={cents} />
                   </li>
                 ))}
             </ul>
           )}
-        </Card>
+        </section>
       )}
 
+      <section className="bills-section" aria-labelledby="bills-list-title">
+        <h2 className="bills-section-title" id="bills-list-title">
+          Your list
+        </h2>
+        {rows.length === 0 ? (
+          <div className="card">
+            <Empty title="Nothing on your list yet." icon="bills">
+              <p className="small muted">
+                Add the subscriptions and bills you want to keep an eye on, like ChatGPT, Netflix or
+                rent. Each one shows whether this period’s payment has gone through.
+              </p>
+            </Empty>
+          </div>
+        ) : (
+          <ul className="list-group bills-list">
+            {sorted.map((row) => (
+              <ItemRow
+                key={row.rule.id}
+                row={row}
+                group={groupOf(row.rule.categoryId)}
+                run={run}
+                onOpen={() => setMenuFor(row.rule.id)}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+
       {suggestions.length > 0 && (
-        <Card
-          title="Found in your transactions"
-          action={
-            suggestions.length > 1 ? (
+        <section className="bills-section" aria-labelledby="bills-found-title">
+          <div className="bills-section-head">
+            <h2 className="bills-section-title" id="bills-found-title">
+              Found in your transactions
+            </h2>
+            {suggestions.length > 1 && (
               <button
                 type="button"
-                className="btn btn-sm btn-primary"
+                className="btn btn-sm btn-ghost"
                 onClick={() =>
                   void run(
                     () => addSuggestedSubscriptions(store, suggestions),
@@ -437,87 +522,101 @@ export function SubscriptionsPage() {
               >
                 Add all
               </button>
-            ) : undefined
-          }
-        >
-          <p className="small muted">
-            Payments in a subscription category that aren’t on your list yet. They’re added as
-            monthly; edit any that aren’t.
-          </p>
-          <ul className="list">
-            {suggestions.map((s) => (
-              <li key={s.key}>
-                <div className="primary">
-                  <div className="title">{s.name}</div>
-                  <div className="meta">
-                    Last paid <DateText date={s.lastDate} />
-                    {s.count > 1 && <> · {s.count} times recently</>}
-                  </div>
+            )}
+          </div>
+          <ul className="list-group">
+            {shownSuggestions.map((s) => (
+              <li key={s.key} className="list-group-item">
+                <div className="list-row">
+                  <span className="list-row-main">
+                    <span className="list-row-title">{s.name}</span>
+                    <span className="list-row-sub">
+                      <Money cents={s.amountCents} /> · last paid <DateText date={s.lastDate} />
+                      {s.count > 1 && <> · {s.count} times</>}
+                    </span>
+                  </span>
+                  <span className="list-row-trail">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-label={`Add ${s.name}`}
+                      onClick={() =>
+                        void run(() => addSuggestedSubscriptions(store, [s]), `${s.name} added`)
+                      }
+                    >
+                      Add
+                    </button>
+                  </span>
                 </div>
-                <Money cents={s.amountCents} />
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  aria-label={`Add ${s.name}`}
-                  onClick={() =>
-                    void run(() => addSuggestedSubscriptions(store, [s]), `${s.name} added`)
-                  }
-                >
-                  Add
-                </button>
               </li>
             ))}
           </ul>
-        </Card>
-      )}
-
-      <Card
-        title="Your list"
-        action={
-          !editing ? (
+          {suggestions.length > SUGGESTIONS_SHOWN && (
             <button
               type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => setEditing('new')}
+              className="btn btn-sm btn-ghost bills-show-all"
+              aria-expanded={allSuggestions}
+              onClick={() => setAllSuggestions((v) => !v)}
             >
-              Add
+              {allSuggestions ? 'Show fewer' : `Show all ${suggestions.length}`}
             </button>
-          ) : undefined
-        }
-      >
-        {editing === 'new' && form}
-        {rows.length === 0 ? (
-          editing ? null : (
-            <Empty title="Nothing on your list yet.">
-              <p className="small muted">
-                Add the subscriptions and bills you want to keep an eye on, like ChatGPT, Netflix or
-                rent. Each one shows whether this period’s payment has gone through.
-              </p>
-            </Empty>
-          )
-        ) : (
-          <ul className="list sub-list">
-            {sorted.map((row) =>
-              editing !== 'new' && editing?.id === row.rule.id ? (
-                <li key={row.rule.id}>{form}</li>
-              ) : (
-                <ItemRow
-                  key={row.rule.id}
-                  row={row}
-                  group={groupOf(row.rule.categoryId)}
-                  run={run}
-                  onEdit={() => setEditing(row.rule)}
-                />
-              ),
-            )}
-          </ul>
-        )}
-      </Card>
-      <p className="xs faint">
-        A payment counts as this period’s when a transaction in the same category (or with the same
-        name) is within 10% of the amount and 5 days of the due date. Use “Mark paid” for anything
-        paid another way.
-      </p>
+          )}
+          <p className="bills-footnote">
+            Payments in a subscription category that aren’t on your list yet. They’re added as
+            monthly; edit any that aren’t.
+          </p>
+        </section>
+      )}
+
+      <details className="bills-about">
+        <summary>How payments are matched</summary>
+        <p>
+          A payment counts as this period’s when a transaction in the same category (or with the
+          same name) is within 10% of the amount and 5 days of the due date. Use “Mark paid” for
+          anything paid another way.
+        </p>
+      </details>
+
+      <StickyActions>
+        <button
+          type="button"
+          className="btn btn-primary"
+          aria-haspopup="dialog"
+          onClick={() => setEditing('new')}
+        >
+          Add a bill
+        </button>
+      </StickyActions>
+
+      {menuRow && (
+        <ActionSheet
+          title={menuRow.rule.name}
+          description={
+            <p className="bills-sheet-desc">
+              <StatusBadge row={menuRow} /> <Money cents={menuRow.rule.amountCents} /> ·{' '}
+              {frequencyWord(menuRow.rule)} ·{' '}
+              <GroupLabel group={groupOf(menuRow.rule.categoryId)} />
+            </p>
+          }
+          onClose={() => setMenuFor(null)}
+          actions={rowActions(menuRow, store, run, () => setEditing(menuRow.rule))}
+        />
+      )}
+
+      {editing && (
+        <SubscriptionForm
+          key={editing === 'new' ? 'new' : editing.id}
+          data={data}
+          rule={editing === 'new' ? null : editing}
+          today={today}
+          onDone={(msg) =>
+            void run(async () => {
+              setEditing(null);
+            }, msg)
+          }
+          onClose={() => setEditing(null)}
+        />
+      )}
       {statusNode}
     </>
   );

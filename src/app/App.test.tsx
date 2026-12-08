@@ -1,5 +1,5 @@
 import Dexie from 'dexie';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FinanceDb } from '@/data/local-db/db';
 import { createDexieStore } from '@/data/repositories/dexieStore';
@@ -22,6 +22,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // Unmount, then let in-flight queries and start-up tidy-ups (useFinanceData) finish before
+  // closing the database, so nothing runs against a closed one.
+  cleanup();
+  await new Promise((r) => setTimeout(r, 100));
   db.close();
   await Dexie.delete(db.name);
 });
@@ -163,10 +167,23 @@ describe('navigation', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('lists the other pages under More, and they lead back to More', async () => {
+  it('lists the other pages under More in three groups, and they lead back to More', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App db={db} store={store} initialPath="/more" />);
     expect(await screen.findByRole('heading', { level: 1, name: 'More' })).toBeVisible();
+    const main = screen.getByRole('main');
+    expect(
+      within(main)
+        .getAllByRole('heading', { level: 2 })
+        .map((h) => h.textContent),
+    ).toEqual(['Plan', 'Money', 'App']);
+    expect(within(main).getByRole('link', { name: /Budget & categories/ })).toHaveAttribute(
+      'href',
+      '/categories',
+    );
+    for (const name of [/Reports/, /Ask/, /Accounts/, /Import statement/, /Settings/]) {
+      expect(within(main).getByRole('link', { name })).toBeInTheDocument();
+    }
     const tabs = screen
       .getAllByRole('navigation', { name: 'Main' })
       .find((n) => n.classList.contains('tab-bar'))!;
@@ -175,17 +192,102 @@ describe('navigation', () => {
       'page',
     );
 
-    await user.click(within(screen.getByRole('main')).getByRole('link', { name: /Reports/ }));
+    await user.click(within(main).getByRole('link', { name: /Reports/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
     // More stays highlighted on pages reached from it.
     expect(within(tabs).getByRole('link', { name: 'More' })).toHaveAttribute(
       'aria-current',
       'page',
     );
-    const back = screen
-      .getAllByRole('link', { name: 'More' })
-      .find((a) => a.classList.contains('back-link'))!;
+    // Reached from More, so Back returns there (through history, not a fixed link).
+    const back = document.querySelector<HTMLElement>('.back-link')!;
+    expect(back).toHaveAccessibleName('More');
     await user.click(back);
     expect(await screen.findByRole('heading', { level: 1, name: 'More' })).toBeVisible();
+  });
+
+  it('has Home, Activity, Add, Bills and More tabs, and lights the right one', async () => {
+    render(<App db={db} store={store} initialPath="/categories" />);
+    await screen.findByRole('heading', { level: 1 });
+    const tabs = screen
+      .getAllByRole('navigation', { name: 'Main' })
+      .find((n) => n.classList.contains('tab-bar'))!;
+    const names = [...tabs.querySelectorAll('a, button')].map((el) => el.textContent?.trim());
+    expect(names).toEqual(['Home', 'Activity', 'Add', 'Bills', 'More']);
+    expect(within(tabs).getByRole('link', { name: /Bills/ })).toHaveAttribute(
+      'href',
+      '/subscriptions',
+    );
+    // Budget & categories now lives under More.
+    expect(within(tabs).getByRole('link', { name: 'More' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('falls back to More for the Import back link when opened directly', async () => {
+    render(<App db={db} store={store} initialPath="/import" />);
+    await screen.findByRole('heading', { level: 1, name: 'Import statement' });
+    const back = document.querySelector('.back-link')!;
+    expect(back).toHaveAccessibleName('More');
+    expect(back).toHaveAttribute('href', '/more');
+  });
+
+  it('opens the add-transaction form as a sheet on Home, from the Add sheet', async () => {
+    const user = userEvent.setup({ delay: null });
+    await store.accounts.put({
+      id: 'a1',
+      name: 'Main',
+      type: 'current',
+      workspace: 'personal',
+      currency: 'ZAR',
+      openingBalanceCents: 0,
+      openingBalanceDate: todayInAppZone(),
+      includeInSpendable: true,
+      active: true,
+      isDemo: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    render(<App db={db} store={store} initialPath="/" />);
+    const tabs = (await screen.findAllByRole('navigation', { name: 'Main' })).find((n) =>
+      n.classList.contains('tab-bar'),
+    )!;
+    const add = within(tabs).getByRole('button', { name: 'Add' });
+    await user.click(add);
+    const addLink = within(screen.getByRole('dialog', { name: 'Add' })).getByRole('link', {
+      name: /Add a transaction/,
+    });
+    // Still a working deep link…
+    expect(addLink).toHaveAttribute('href', '/transactions?new=1');
+    await user.click(addLink);
+
+    // …but it opens the form in place: Home stays underneath.
+    const sheet = await screen.findByRole('dialog', { name: 'Add transaction' });
+    const form = within(sheet).getByRole('form', { name: 'Add transaction' });
+    expect(within(form).getByLabelText('Amount (R)')).toHaveFocus();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Activity' })).toBeNull();
+    expect(screen.getAllByRole('form', { name: 'Add transaction' })).toHaveLength(1);
+
+    await user.type(within(form).getByLabelText('Amount (R)'), '42');
+    await user.type(within(form).getByLabelText('Description'), 'Coffee on Home');
+    await user.click(within(form).getByRole('button', { name: 'Add transaction' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('heading', { level: 1, name: 'Activity' })).toBeNull();
+    await waitFor(async () =>
+      expect((await store.transactions.list()).map((t) => t.description)).toEqual([
+        'Coffee on Home',
+      ]),
+    );
+  });
+
+  it('opens the transfer form from a ?new=transfer deep link on any route, once', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<App db={db} store={store} initialPath="/transactions?new=transfer" />);
+    const sheet = await screen.findByRole('dialog', { name: 'Move money' });
+    // No accounts yet: the sheet explains what's needed instead of an unusable form.
+    expect(within(sheet).getByText('Add a second account first')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

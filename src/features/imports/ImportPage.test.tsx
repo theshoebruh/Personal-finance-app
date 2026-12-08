@@ -71,7 +71,9 @@ it('imports a CSV after review and can undo it', async () => {
   ).toBeInTheDocument();
   await waitFor(async () => expect(await store.transactions.list()).toHaveLength(2));
 
-  const history = screen.getByRole('region', { name: 'Import history' });
+  // History lives behind a "Past imports" row that opens a sheet.
+  await user.click(await screen.findByRole('button', { name: /Past imports/ }));
+  const history = await screen.findByRole('dialog', { name: 'Import history' });
   expect(await within(history).findByText('march.csv')).toBeInTheDocument();
   expect(within(history).getByText('1 skipped')).toBeInTheDocument();
 
@@ -160,6 +162,8 @@ describe('guided stepper', () => {
 
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(within(progress).getByText('Step 2 of 5')).toBeInTheDocument();
+    // Steps 2–4 are a focused flow: the tab bar is hidden.
+    expect(document.querySelector('.app-shell')).toHaveAttribute('data-flow', 'focus');
     expect(screen.getByRole('heading', { name: 'Choose the statement file' })).toHaveFocus();
     expect(screen.getByText(/How do I get a CSV from my bank/)).toBeInTheDocument();
     expect(screen.getByText('Save to Files')).toBeInTheDocument();
@@ -167,6 +171,7 @@ describe('guided stepper', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(within(progress).getByText('Step 1 of 5')).toBeInTheDocument();
+    expect(document.querySelector('.app-shell')).not.toHaveAttribute('data-flow', 'focus');
     expect(progress.querySelector('[aria-current="step"]')?.textContent?.replace(/\s+/g, ' ')).toBe(
       'Choose the account',
     );
@@ -186,7 +191,20 @@ describe('guided stepper', () => {
 
     await user.click(screen.getByRole('button', { name: 'Change columns…' }));
     expect(screen.getByLabelText('Description')).toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'File preview' })).toBeInTheDocument();
+    // The first rows show as cards (one per row), each column labelled.
+    const preview = screen.getByRole('list', { name: 'File preview' });
+    expect(within(preview).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(preview).getAllByText('SALARY')).toHaveLength(1);
+
+    // Cancelling after a file was read asks first; keeping going stays put.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    let dialog = await screen.findByRole('alertdialog', { name: 'Stop this import?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('heading', { name: 'Does this look right?' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    dialog = await screen.findByRole('alertdialog', { name: 'Stop this import?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Stop import' }));
+    expect(await screen.findByText('Step 1 of 5')).toBeInTheDocument();
   });
 
   it('ends on a results screen that leads to the transactions to review or Home', async () => {
@@ -229,10 +247,27 @@ it('explains where fees come from and marks fees split off a purchase', async ()
   const feeRow = within(list).getByText('Fee: Card purchase').closest('li')!;
   expect(within(feeRow).getByText('Bank fee')).toBeInTheDocument();
   // Fees are categorised automatically, and the source is explained.
-  expect(within(feeRow).getByRole('combobox', { name: /Category for line 3/ })).toHaveDisplayValue(
-    'Bank fees',
-  );
+  expect(
+    within(feeRow).getByRole('button', { name: 'Category for line 3: Bank fees' }),
+  ).toBeInTheDocument();
   expect(within(feeRow).getByText('Charged on this purchase')).toBeInTheDocument();
+
+  // The category pill opens the picker; choosing a category updates the row.
+  await user.click(within(feeRow).getByRole('button', { name: /Category for line 3/ }));
+  const picker = await screen.findByRole('dialog', { name: 'Category for line 3' });
+  await user.click(within(picker).getByRole('radio', { name: 'Uncategorised' }));
+  expect(
+    await within(feeRow).findByRole('button', { name: 'Category for line 3: Uncategorised' }),
+  ).toBeInTheDocument();
+  await user.click(within(feeRow).getByRole('button', { name: /Category for line 3/ }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Category for line 3' })).getByRole('radio', {
+      name: 'Bank fees',
+    }),
+  );
+  expect(
+    await within(feeRow).findByRole('button', { name: 'Category for line 3: Bank fees' }),
+  ).toBeInTheDocument();
   await user.click(within(review).getByRole('button', { name: 'Import 3 transactions' }));
   expect(
     await screen.findByRole('heading', { name: 'Imported 3 transactions' }),

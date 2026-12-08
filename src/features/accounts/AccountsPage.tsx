@@ -1,5 +1,4 @@
-import { Link } from 'react-router';
-import { useConfirm } from '@/components/ConfirmDialog';
+import { Link, useNavigate } from 'react-router';
 import { useState, type FormEvent } from 'react';
 import { useApp, useFinanceData } from '@/app/AppContext';
 import {
@@ -30,7 +29,12 @@ import {
   Money,
   useStatus,
 } from '@/components/ui';
+import { ActionSheet, type SheetAction } from '@/components/ActionSheet';
+import { ListGroup, ListRow } from '@/components/ListRow';
 import { PageHeader } from '@/components/PageHeader';
+import { Sheet } from '@/components/Sheet';
+import { StickyActions } from '@/components/StickyActions';
+import './accounts.css';
 
 interface FormState {
   name: string;
@@ -138,12 +142,11 @@ function AccountForm({
 
   return (
     <form
-      className="panel form"
+      className="form account-form"
       onSubmit={submit}
       noValidate
       aria-label={editing ? 'Edit account' : 'Add account'}
     >
-      <h2>{editing ? `Edit ${editing.name}` : 'Add an account'}</h2>
       {submitError && <Alert tone="negative">{submitError}</Alert>}
       <div className="form-row">
         <Field label="Account name" htmlFor="acc-name" error={errors.name}>
@@ -230,7 +233,7 @@ function AccountForm({
           />
         </Field>
       </div>
-      <label className="check">
+      <label className="check account-spendable">
         <input
           type="checkbox"
           checked={form.includeInSpendable}
@@ -242,7 +245,7 @@ function AccountForm({
         </span>
       </label>
       {editing && (
-        <fieldset>
+        <fieldset className="account-reconcile">
           <legend>Reconciliation (optional)</legend>
           <p className="small muted">
             Enter a closing balance from a bank statement to check that your records agree with the
@@ -268,11 +271,11 @@ function AccountForm({
           </div>
         </fieldset>
       )}
-      <div className="btn-row">
-        <button type="submit" className="btn btn-primary">
+      <div className="account-form-actions">
+        <button type="submit" className="btn btn-primary btn-lg">
           {editing ? 'Save changes' : 'Add account'}
         </button>
-        <button type="button" className="btn" onClick={onCancel}>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>
           Cancel
         </button>
       </div>
@@ -280,12 +283,66 @@ function AccountForm({
   );
 }
 
+function AccountDetails({
+  account,
+  balance,
+  pending,
+  count,
+  rec,
+}: {
+  account: Account;
+  balance: number;
+  pending: number;
+  count: number;
+  rec: ReturnType<typeof reconciliationStatus>;
+}) {
+  return (
+    <div className="account-details">
+      <p className="account-details-balance">
+        <Money cents={balance} />
+      </p>
+      <p className="account-details-tags">
+        <Badge kind="neutral">{ACCOUNT_TYPE_LABELS[account.type]}</Badge>
+        <Badge kind="neutral">{WORKSPACE_LABELS[account.workspace]}</Badge>
+        {account.includeInSpendable ? (
+          <Badge kind="positive">Spendable</Badge>
+        ) : (
+          <Badge kind="neutral">Not spendable</Badge>
+        )}
+        {!account.active && <Badge kind="due">Archived</Badge>}
+        {account.isDemo && <Badge kind="neutral">Demo</Badge>}
+      </p>
+      <p className="small muted">
+        {count} transaction{count === 1 ? '' : 's'}
+        {account.institution ? ` · ${account.institution}` : ''}
+      </p>
+      {pending !== 0 && (
+        <p className="small muted">
+          Pending <Money cents={pending} />
+        </p>
+      )}
+      {rec &&
+        (rec.discrepancyCents === 0 ? (
+          <p className="small muted">
+            Reconciled to <DateText date={rec.reconciledDate} />
+          </p>
+        ) : (
+          <p className="small warning-text">
+            Differs from statement (<DateText date={rec.reconciledDate} />) by{' '}
+            <Money cents={rec.discrepancyCents} signed />
+          </p>
+        ))}
+    </div>
+  );
+}
+
 export function AccountsPage() {
   const { store, today } = useApp();
   const data = useFinanceData();
+  const navigate = useNavigate();
   const { run, statusNode, setStatus } = useStatus();
-  const confirm = useConfirm();
   const [editing, setEditing] = useState<Account | 'new' | null>(null);
+  const [menuFor, setMenuFor] = useState<Account | null>(null);
   const [showArchived, setShowArchived] = useState(false);
 
   if (!data) return <Loading />;
@@ -294,142 +351,207 @@ export function AccountsPage() {
     .filter((a) => showArchived || a.active)
     .sort((a, b) => a.workspace.localeCompare(b.workspace) || a.name.localeCompare(b.name));
   const txnCount = (id: string) => transactions.filter((t) => t.accountId === id).length;
+  const open = accounts.filter((a) => a.active);
+  const spendable = open
+    .filter((a) => a.includeInSpendable)
+    .reduce((sum, a) => sum + accountBalance(a, transactions), 0);
+  const savings = open
+    .filter((a) => !a.includeInSpendable)
+    .reduce((sum, a) => sum + accountBalance(a, transactions), 0);
+  const archivedCount = accounts.length - open.length;
+
+  const menuActions = (a: Account): SheetAction[] => {
+    const count = txnCount(a.id);
+    const actions: SheetAction[] = [
+      {
+        label: 'See transactions',
+        icon: 'activity',
+        onSelect: () =>
+          void navigate(`/transactions?account=${encodeURIComponent(a.id)}`, {
+            state: { fromLabel: 'Accounts' },
+          }),
+      },
+      {
+        label: 'Edit',
+        ariaLabel: `Edit ${a.name}`,
+        icon: 'edit',
+        hint: 'Name, type, opening balance, reconciliation',
+        onSelect: () => setEditing(a),
+      },
+      {
+        label: a.active ? 'Archive' : 'Restore',
+        ariaLabel: `${a.active ? 'Archive' : 'Restore'} ${a.name}`,
+        icon: 'archive',
+        hint: a.active ? 'Hide it; its transactions are kept' : undefined,
+        onSelect: () =>
+          void run(
+            () => setAccountActive(store, a.id, !a.active),
+            a.active ? 'Account archived' : 'Account restored',
+          ),
+      },
+    ];
+    if (count === 0) {
+      actions.push({
+        label: 'Delete',
+        ariaLabel: `Delete ${a.name}`,
+        icon: 'trash',
+        tone: 'danger',
+        confirm: {
+          title: `Delete ${a.name}?`,
+          message: 'The account has no transactions. This cannot be undone.',
+          confirmLabel: 'Delete account',
+        },
+        onSelect: () => void run(() => deleteAccount(store, a.id), 'Account deleted'),
+      });
+    }
+    return actions;
+  };
 
   return (
     <>
-      <PageHeader
-        title="Accounts"
-        actions={
-          <>
-            <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>
-              Add account
-            </button>
-          </>
-        }
-      />
-
-      <Alert tone="info">
-        Balances are <strong>calculated</strong> from the opening balance plus transactions recorded
-        in this app. No bank connection is used — add transactions manually or{' '}
-        <Link to="/import">import a CSV statement</Link>. Check them against your bank with the
-        reconciliation fields.
-      </Alert>
-
-      {editing && (
-        <AccountForm
-          key={editing === 'new' ? 'new' : editing.id}
-          initial={editing === 'new' ? emptyForm(today) : formFromAccount(editing)}
-          editing={editing === 'new' ? null : editing}
-          hasTransactions={editing !== 'new' && txnCount(editing.id) > 0}
-          onCancel={() => setEditing(null)}
-          onSaved={(msg) => {
-            setEditing(null);
-            setStatus({ tone: 'success', text: msg });
-          }}
-        />
-      )}
+      <PageHeader title="Accounts" />
 
       {accounts.length === 0 ? (
         <Card>
-          <Empty title="No accounts yet">
+          <Empty title="No accounts yet" icon="accounts">
             <p>Add your Capitec current account, any savings accounts and your business account.</p>
           </Empty>
         </Card>
       ) : (
-        <Card
-          title="Your accounts"
-          action={
-            <label className="check small">
-              <input
-                type="checkbox"
-                checked={showArchived}
-                onChange={(e) => setShowArchived(e.target.checked)}
-              />
-              Show archived
-            </label>
-          }
-        >
-          <ul className="list">
-            {visible.map((a) => {
-              const balance = accountBalance(a, transactions);
-              const pending = pendingTotal(a, transactions);
-              const rec = reconciliationStatus(a, transactions);
-              const count = txnCount(a.id);
-              return (
-                <li key={a.id} className="with-actions">
-                  <div className="primary">
-                    <div className="title">{a.name}</div>
-                    <div className="meta">
-                      <span>{ACCOUNT_TYPE_LABELS[a.type]}</span>
-                      <Badge>{WORKSPACE_LABELS[a.workspace]}</Badge>
-                      {a.includeInSpendable ? (
-                        <Badge kind="actual">Spendable</Badge>
-                      ) : (
-                        <Badge>Not spendable</Badge>
-                      )}
-                      {!a.active && <Badge kind="warning">Archived</Badge>}
-                      {a.isDemo && <Badge kind="demo">Demo</Badge>}
-                      <span>{count} transactions</span>
-                      {pending !== 0 && (
-                        <span>
-                          Pending <Money cents={pending} />
-                        </span>
-                      )}
-                      {rec &&
-                        (rec.discrepancyCents === 0 ? (
-                          <span>
-                            Reconciled to <DateText date={rec.reconciledDate} />
-                          </span>
-                        ) : (
-                          <Badge kind="warning">
-                            Differs from statement (<DateText date={rec.reconciledDate} />) by{' '}
-                            <Money cents={rec.discrepancyCents} signed />
-                          </Badge>
-                        ))}
-                    </div>
-                  </div>
-                  <div className="end">
-                    <Money cents={balance} tone className="stat-value" />
-                  </div>
-                  <div className="btn-row">
-                    <button type="button" className="btn btn-sm" onClick={() => setEditing(a)}>
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() =>
-                        void run(
-                          () => setAccountActive(store, a.id, !a.active),
-                          a.active ? 'Account archived' : 'Account restored',
-                        )
-                      }
-                    >
-                      {a.active ? 'Archive' : 'Restore'}
-                    </button>
-                    {count === 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={async () => {
-                          const ok = await confirm({
-                            title: `Delete ${a.name}?`,
-                            message: 'The account has no transactions. This cannot be undone.',
-                            confirmLabel: 'Delete account',
-                            danger: true,
-                          });
-                          if (ok) void run(() => deleteAccount(store, a.id), 'Account deleted');
-                        }}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </div>
+        <>
+          <section className="card accounts-totals" aria-label="Account totals">
+            <div>
+              <span className="accounts-totals-label">Spendable</span>
+              <Money cents={spendable} className="accounts-totals-value" />
+            </div>
+            <div>
+              <span className="accounts-totals-label">Savings &amp; other</span>
+              <Money cents={savings} className="accounts-totals-value" />
+            </div>
+          </section>
+
+          <div className="list-stack">
+            <ListGroup header="Your accounts">
+              {visible.map((a) => {
+                const balance = accountBalance(a, transactions);
+                const rec = reconciliationStatus(a, transactions);
+                const differs = rec !== null && rec.discrepancyCents !== 0;
+                return (
+                  <ListRow
+                    key={a.id}
+                    className="account-row"
+                    hasPopup="dialog"
+                    onClick={() => setMenuFor(a)}
+                    title={a.name}
+                    subtitle={
+                      <>
+                        {ACCOUNT_TYPE_LABELS[a.type]} · {WORKSPACE_LABELS[a.workspace]}
+                        {!a.includeInSpendable && ' · Not spendable'}
+                        {!a.active && (
+                          <>
+                            {' '}
+                            <Badge kind="due">Archived</Badge>
+                          </>
+                        )}
+                        {differs && (
+                          <>
+                            {' '}
+                            <Badge kind="late">Check balance</Badge>
+                          </>
+                        )}
+                      </>
+                    }
+                    trailing={<Money cents={balance} className="account-balance" />}
+                  />
+                );
+              })}
+              {visible.length === 0 && (
+                <li className="list-group-item">
+                  <p className="accounts-none small muted">All your accounts are archived.</p>
                 </li>
-              );
-            })}
-          </ul>
-        </Card>
+              )}
+            </ListGroup>
+
+            <ListGroup label="Display options">
+              <li className="list-group-item">
+                <label className="list-row accounts-switch-row">
+                  <span className="list-row-main">
+                    <span className="list-row-title">Show archived</span>
+                    <span className="list-row-sub">
+                      {archivedCount === 0
+                        ? 'No archived accounts'
+                        : `${archivedCount} archived account${archivedCount === 1 ? '' : 's'}`}
+                    </span>
+                  </span>
+                  <span className="list-row-trail">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className="accounts-switch"
+                      checked={showArchived}
+                      onChange={(e) => setShowArchived(e.target.checked)}
+                    />
+                  </span>
+                </label>
+              </li>
+            </ListGroup>
+          </div>
+        </>
+      )}
+
+      <details className="explainer accounts-explainer">
+        <summary>How balances are calculated</summary>
+        <p className="small muted">
+          Balances are <strong>calculated</strong> from the opening balance plus transactions
+          recorded in this app. No bank connection is used — add transactions manually or{' '}
+          <Link to="/import" state={{ fromLabel: 'Accounts' }}>
+            import a CSV statement
+          </Link>
+          . Check them against your bank with the reconciliation fields (Edit an account).
+        </p>
+      </details>
+
+      <StickyActions>
+        <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>
+          Add account
+        </button>
+      </StickyActions>
+
+      {menuFor && (
+        <ActionSheet
+          title={menuFor.name}
+          onClose={() => setMenuFor(null)}
+          description={
+            <AccountDetails
+              account={menuFor}
+              balance={accountBalance(menuFor, transactions)}
+              pending={pendingTotal(menuFor, transactions)}
+              count={txnCount(menuFor.id)}
+              rec={reconciliationStatus(menuFor, transactions)}
+            />
+          }
+          actions={menuActions(menuFor)}
+        />
+      )}
+
+      {editing && (
+        <Sheet
+          title={editing === 'new' ? 'Add account' : `Edit ${editing.name}`}
+          size="full"
+          onClose={() => setEditing(null)}
+        >
+          <AccountForm
+            key={editing === 'new' ? 'new' : editing.id}
+            initial={editing === 'new' ? emptyForm(today) : formFromAccount(editing)}
+            editing={editing === 'new' ? null : editing}
+            hasTransactions={editing !== 'new' && txnCount(editing.id) > 0}
+            onCancel={() => setEditing(null)}
+            onSaved={(msg) => {
+              setEditing(null);
+              setStatus({ tone: 'success', text: msg });
+            }}
+          />
+        </Sheet>
       )}
       {statusNode}
     </>

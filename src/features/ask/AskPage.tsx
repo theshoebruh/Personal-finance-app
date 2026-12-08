@@ -1,14 +1,43 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { Link } from 'react-router';
 import type Anthropic from '@anthropic-ai/sdk';
 import { useApp } from '@/app/AppContext';
 import { FunctionCallError, useSync } from '@/app/SyncContext';
 import { budgetPeriod, withReceivedPaydays } from '@/domain/calculations/period';
 import { addDays } from '@/domain/dates';
-import { Alert, Card, Loading } from '@/components/ui';
+import { Alert, Card, Empty, Loading } from '@/components/ui';
 import { PageHeader } from '@/components/PageHeader';
+import { StickyActions } from '@/components/StickyActions';
 import { useBuckets } from '../home/useBuckets';
 import { type AskReply, askQuestion } from './askConversation';
 import { runAskTool } from './askTools';
+import './ask.css';
+
+/** The composer grows with the question up to this many lines, then scrolls. */
+const MAX_COMPOSER_LINES = 4;
+
+function SendIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d="M12 19V5M5 12l7-7 7 7"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 const OPT_IN_KEY = 'askOptIn';
 
@@ -76,6 +105,7 @@ export function AskPage() {
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!sync || !optedIn) return;
@@ -98,6 +128,17 @@ export function AskPage() {
     endRef.current?.scrollIntoView?.({ block: 'end' });
   }, [entries]);
 
+  // Auto-grow the composer to fit the question, up to MAX_COMPOSER_LINES.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 22;
+    const pad = el.offsetHeight - el.clientHeight + 20;
+    const max = line * MAX_COMPOSER_LINES + pad;
+    if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight + 2, max)}px`;
+  }, [question]);
+
   const header = (
     <PageHeader title="Ask" subtitle="Questions about your money, answered by Claude" />
   );
@@ -106,9 +147,20 @@ export function AskPage() {
     return (
       <>
         {header}
-        <Card>
-          <p>Ask works when you’re signed in, because questions go through your account.</p>
-        </Card>
+        <Empty
+          title="Ask works when you’re signed in"
+          icon="chat"
+          action={
+            <Link className="btn" to="/settings?section=sync" state={{ fromLabel: 'Ask' }}>
+              Sign in
+            </Link>
+          }
+        >
+          <p>
+            Questions go through your account. Only the figures needed for an answer are sent to
+            Claude, never your statements.
+          </p>
+        </Empty>
       </>
     );
   }
@@ -117,7 +169,7 @@ export function AskPage() {
     return (
       <>
         {header}
-        <Card title="Before you turn it on">
+        <Card title="Before you turn it on" className="ask-optin">
           <div className="stack">
             <p>
               Ask uses <strong>Claude</strong>, Anthropic’s AI, to answer questions like “Where did
@@ -131,22 +183,22 @@ export function AskPage() {
             </p>
             <p className="small muted">
               Nothing is sent until you ask a question. You can turn Ask off again at the bottom of
-              this page.
+              the Ask page.
             </p>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  writeOptIn(true);
-                  setOptedIn(true);
-                }}
-              >
-                Turn on Ask
-              </button>
-            </div>
           </div>
         </Card>
+        <StickyActions>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              writeOptIn(true);
+              setOptedIn(true);
+            }}
+          >
+            Turn on Ask
+          </button>
+        </StickyActions>
       </>
     );
   }
@@ -161,7 +213,7 @@ export function AskPage() {
   }
 
   const turnOff = (
-    <p className="small muted ask-footer">
+    <p className="ask-turn-off">
       <button
         type="button"
         className="btn btn-sm btn-ghost"
@@ -221,65 +273,28 @@ export function AskPage() {
     }
   }
 
+  function retry(i: number) {
+    const failed = entries[i];
+    if (!failed || busy) return;
+    setEntries((e) => e.slice(0, i));
+    void ask(failed.question);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter sends; Shift+Enter adds a line. Leave IME composition alone.
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void ask(question);
+    }
+  }
+
   return (
     <>
-      {header}
-      {entries.length === 0 && (
-        <Card title="Try asking">
-          <div className="ask-suggestions">
-            {SUGGESTIONS.map((s) => (
-              <button key={s} type="button" className="btn btn-sm" onClick={() => void ask(s)}>
-                {s}
-              </button>
-            ))}
-          </div>
-        </Card>
-      )}
-      {entries.length > 0 && (
-        <div className="ask-thread" aria-live="polite">
-          {entries.map((e, i) => (
-            <div key={i} className="ask-turn">
-              <p className="ask-question">{e.question}</p>
-              {e.answer ? (
-                <AnswerText text={e.answer} />
-              ) : !e.problem ? (
-                <p className="ask-answer muted" role="status">
-                  Thinking…
-                </p>
-              ) : null}
-              {e.problem && <p className="small negative">{e.problem}</p>}
-            </div>
-          ))}
-          <div ref={endRef} />
-        </div>
-      )}
-      <form
-        className="ask-form"
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          void ask(question);
-        }}
-      >
-        <label className="visually-hidden" htmlFor="ask-input">
-          Your question
-        </label>
-        <input
-          id="ask-input"
-          value={question}
-          placeholder="Ask about your spending…"
-          maxLength={500}
-          onChange={(e) => setQuestion(e.target.value)}
-          disabled={busy}
-        />
-        <button type="submit" className="btn btn-primary" disabled={busy || !question.trim()}>
-          Ask
-        </button>
-      </form>
-      <p className="xs faint">
-        Answers come from Claude and can be wrong; the figures on Home are the source of truth.
-        {entries.length > 0 && (
-          <>
-            {' '}
+      <PageHeader
+        title="Ask"
+        subtitle="Questions about your money, answered by Claude"
+        trailing={
+          entries.length > 0 ? (
             <button
               type="button"
               className="btn btn-sm btn-ghost"
@@ -291,10 +306,100 @@ export function AskPage() {
             >
               Start over
             </button>
-          </>
+          ) : undefined
+        }
+      />
+      <div className="ask-page">
+        {entries.length === 0 && (
+          <section className="ask-intro" aria-labelledby="ask-try">
+            <h2 id="ask-try" className="ask-intro-title">
+              Try asking
+            </h2>
+            <div className="ask-suggestions">
+              {SUGGESTIONS.map((s) => (
+                <button key={s} type="button" className="chip ask-chip" onClick={() => void ask(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          </section>
         )}
-      </p>
-      {turnOff}
+        <div className="ask-thread" aria-live="polite">
+          {entries.map((e, i) => (
+            <div key={i} className="ask-turn">
+              <p className="ask-question">{e.question}</p>
+              {e.answer ? (
+                <AnswerText text={e.answer} />
+              ) : !e.problem ? (
+                <p className="ask-answer ask-thinking" role="status">
+                  Thinking…
+                </p>
+              ) : null}
+              {e.problem && (
+                <div className="ask-problem">
+                  <Alert
+                    tone="negative"
+                    action={
+                      i === entries.length - 1 && !e.answer ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() => retry(i)}
+                        >
+                          Try again
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    {e.problem}
+                  </Alert>
+                </div>
+              )}
+            </div>
+          ))}
+          <div ref={endRef} />
+        </div>
+        <div className="ask-footer">
+          <p className="xs faint">
+            Answers come from Claude and can be wrong; the figures on Home are the source of truth.
+          </p>
+          {turnOff}
+        </div>
+      </div>
+      <form
+        className="ask-composer"
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          void ask(question);
+        }}
+      >
+        <div className="ask-composer-field">
+          <label className="visually-hidden" htmlFor="ask-input">
+            Your question
+          </label>
+          <textarea
+            id="ask-input"
+            ref={inputRef}
+            rows={1}
+            value={question}
+            placeholder="Ask about your spending…"
+            maxLength={500}
+            enterKeyHint="send"
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={onKeyDown}
+            disabled={busy}
+          />
+          <button
+            type="submit"
+            className="ask-send"
+            aria-label="Send"
+            disabled={busy || !question.trim()}
+          >
+            <SendIcon />
+          </button>
+        </div>
+      </form>
     </>
   );
 }

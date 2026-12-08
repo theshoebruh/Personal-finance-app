@@ -47,15 +47,28 @@ afterEach(async () => {
   await Dexie.delete(db.name);
 });
 
+/** Opens the account chip's sheet and picks an account. */
+async function showAccount(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('button', { name: /^Show account/ }));
+  const list = screen.getByRole('radiogroup', { name: 'Show account' });
+  await user.click(within(list).getByRole('radio', { name }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Show account' })).toBeNull());
+}
+
 it('sets up Redline Faith and shows its spending by its own categories', async () => {
   const user = userEvent.setup({ delay: null });
   render(<App db={db} store={store} initialPath="/" />);
-  const picker = await screen.findByRole('group', { name: 'Show account' });
-  await user.click(within(picker).getByRole('button', { name: 'Redline Faith' }));
+  await showAccount(user, 'Redline Faith');
 
-  await user.click(await screen.findByRole('button', { name: 'Set up' }));
+  // The setup row opens a sheet that lists the categories and sets them up.
+  await user.click(
+    await screen.findByRole('button', { name: /^Set up Redline Faith Add its own categories/ }),
+  );
+  const sheet = screen.getByRole('dialog', { name: 'Set up Redline Faith' });
+  expect(within(sheet).getByText('Editing software')).toBeInTheDocument();
+  await user.click(within(sheet).getByRole('button', { name: 'Set up Redline Faith' }));
   expect(await screen.findByText('Redline Faith categories added')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Set up' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Set up Redline Faith/ })).not.toBeInTheDocument();
 
   // A purchase from the business account, in a business category.
   const start = `${todayInAppZone().slice(0, 8)}01`;
@@ -73,7 +86,7 @@ it('sets up Redline Faith and shows its spending by its own categories', async (
   expect(screen.queryByText('Groups')).not.toBeInTheDocument();
 
   // All: the personal budget has a Redline Faith group, and the print job isn't in it.
-  await user.click(within(picker).getByRole('button', { name: 'All' }));
+  await showAccount(user, 'All spendable accounts');
   const rfGroup = await screen.findByRole('link', { name: /Redline Faith/ });
   expect(rfGroup).toHaveTextContent(/R\s0,00/);
   await waitFor(() => expect(screen.queryByText(/has no category yet/)).not.toBeInTheDocument());

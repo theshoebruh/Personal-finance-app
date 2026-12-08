@@ -1,5 +1,5 @@
 import Dexie from 'dexie';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '@/app/App';
 import { FinanceDb } from '@/data/local-db/db';
@@ -17,6 +17,9 @@ beforeEach(async () => {
   await ensureInitialised(store);
 });
 afterEach(async () => {
+  // Unmount and let pending live queries settle before closing the DB.
+  cleanup();
+  await new Promise((r) => setTimeout(r, 100));
   db.close();
   await Dexie.delete(db.name);
 });
@@ -39,19 +42,44 @@ it('adds a custom group with a goal and categories, then deletes it once empty',
   await user.click(screen.getByRole('button', { name: 'Save goals' }));
   expect(await screen.findByText('Goals saved')).toBeInTheDocument();
 
+  // Nothing unsaved any more, so the sticky Save bar is gone.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Save goals' })).not.toBeInTheDocument(),
+  );
+
   await user.type(screen.getByLabelText('New Business category'), 'Prints');
   const card = screen.getByLabelText('New Business category').closest('section')!;
   await user.click(within(card).getByRole('button', { name: 'Add' }));
   expect(await within(card).findByRole('button', { name: 'Rename Prints' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText('New Business category')).toHaveValue(''));
 
-  // Can't delete while it has a category; move it to Wants first.
-  await user.click(within(card).getByRole('button', { name: 'Delete group Business' }));
-  await user.click(await screen.findByRole('button', { name: 'Delete group' }));
+  // Can't delete while it has a category (the group's "⋯" menu holds Rename and Delete).
+  const deleteBusiness = async () => {
+    await user.click(
+      within(card).getByRole('button', { name: 'More actions for the Business group' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Delete group Business' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete group' }));
+  };
+  await deleteBusiness();
   expect(await screen.findByText(/Move or hide Business’s 1 category first/)).toBeInTheDocument();
-  await user.selectOptions(within(card).getByLabelText('Group for Prints'), 'grp-wants');
 
-  await user.click(screen.getByRole('button', { name: 'Delete group Business' }));
-  await user.click(await screen.findByRole('button', { name: 'Delete group' }));
+  // Move it to Wants from the category's sheet.
+  await user.click(within(card).getByRole('button', { name: 'Rename Prints' }));
+  const sheet = await screen.findByRole('dialog', { name: 'Prints' });
+  const groupsFor = within(sheet).getByRole('radiogroup', { name: 'Group for Prints' });
+  expect(within(groupsFor).getByRole('radio', { name: 'Business' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await user.click(within(groupsFor).getByRole('radio', { name: 'Wants' }));
+  await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Prints moved to Wants')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(within(card).queryByRole('button', { name: 'Rename Prints' })).not.toBeInTheDocument(),
+  );
+
+  await deleteBusiness();
   await waitFor(() =>
     expect(screen.queryByLabelText('Business goal (% of income)')).not.toBeInTheDocument(),
   );
@@ -92,4 +120,44 @@ it('switches goals to Rand amounts and shows them on Home', async () => {
   // Back to %: the percentages are as they were.
   await user.click(screen.getByRole('button', { name: '% of income' }));
   expect(await screen.findByLabelText('Needs goal (% of income)')).toHaveValue('50');
+});
+
+it('renames and hides a category from its sheet, and undoes unsaved goal edits', async () => {
+  const user = userEvent.setup({ delay: null });
+  render(<App db={db} store={store} initialPath="/categories" />);
+  expect(
+    await screen.findByRole('heading', { level: 1, name: 'Budget & categories' }),
+  ).toBeInTheDocument();
+
+  // Goals: the sticky bar appears only with unsaved changes, and Undo puts the values back.
+  expect(screen.queryByRole('button', { name: 'Save goals' })).not.toBeInTheDocument();
+  const needs = screen.getByLabelText('Needs goal (% of income)');
+  await user.clear(needs);
+  await user.type(needs, '45');
+  expect(screen.getByText(/Total 95%/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save goals' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Undo changes' }));
+  expect(screen.getByLabelText('Needs goal (% of income)')).toHaveValue('50');
+  expect(screen.queryByRole('button', { name: 'Save goals' })).not.toBeInTheDocument();
+
+  // Rename.
+  await user.click(screen.getByRole('button', { name: 'Rename Coffee' }));
+  const sheet = await screen.findByRole('dialog', { name: 'Coffee' });
+  const name = within(sheet).getByLabelText('New name for Coffee');
+  await user.clear(name);
+  await user.type(name, 'Coffee & tea');
+  await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Renamed')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Rename Coffee & tea' })).toBeInTheDocument();
+
+  // Hide, then show again from Hidden categories.
+  await user.click(screen.getByRole('button', { name: 'Rename Coffee & tea' }));
+  await user.click(await screen.findByRole('button', { name: 'Hide Coffee & tea' }));
+  expect(await screen.findByText('Coffee & tea hidden')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Rename Coffee & tea' })).not.toBeInTheDocument(),
+  );
+  await user.click(screen.getByText('Hidden categories (1)'));
+  await user.click(screen.getByRole('button', { name: 'Show Coffee & tea' }));
+  expect(await screen.findByRole('button', { name: 'Rename Coffee & tea' })).toBeInTheDocument();
 });

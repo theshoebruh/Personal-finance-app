@@ -85,6 +85,14 @@ afterEach(async () => {
   await Dexie.delete(db.name);
 });
 
+/** Opens the account chip's sheet and picks an account (the sheet closes on a tap). */
+async function showAccount(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('button', { name: /^Show account/ }));
+  const list = screen.getByRole('radiogroup', { name: 'Show account' });
+  await user.click(within(list).getByRole('radio', { name }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Show account' })).toBeNull());
+}
+
 const hero = async () => (await screen.findByText('Left this period')).closest('section')!;
 /** The amount shown under a label in the totals row, e.g. figure('Spent'). */
 const figure = async (label: string) =>
@@ -93,20 +101,19 @@ const figure = async (label: string) =>
 it('switches Home between all accounts and one, and remembers the choice', async () => {
   const user = userEvent.setup({ delay: null });
   render(<App db={db} store={store} initialPath="/" />);
-  const picker = await screen.findByRole('group', { name: 'Show account' });
-
   // All: R12 000 in; R1 000 + R300 spent + R2 400 saved.
   expect(within(await hero()).getByText(/2 spendable accounts/)).toBeInTheDocument();
   await waitFor(async () => expect(await figure('Spent')).toHaveTextContent('3 700,00'));
 
-  await user.click(within(picker).getByRole('button', { name: 'Redline Faith' }));
+  await showAccount(user, 'Redline Faith');
+  expect(screen.getByRole('button', { name: 'Show account: Redline Faith' })).toBeInTheDocument();
   expect(within(await hero()).getByText(/Redline Faith/)).toBeInTheDocument();
   await waitFor(async () => expect(await figure('Spent')).toHaveTextContent('300,00'));
   expect(await figure('Income')).toHaveTextContent(/R\s0,00$/);
   expect(localStorage.getItem('homeAccount')).toBeTruthy();
 
   // Main: its transfer into savings still counts as saving.
-  await user.click(within(picker).getByRole('button', { name: 'Main' }));
+  await showAccount(user, 'Main');
   await waitFor(async () => expect(await figure('Spent')).toHaveTextContent('3 400,00'));
 
   // A group page follows the choice.
@@ -117,12 +124,14 @@ it('switches Home between all accounts and one, and remembers the choice', async
 it('shows a savings account’s balance and what moved in, not groups', async () => {
   const user = userEvent.setup({ delay: null });
   render(<App db={db} store={store} initialPath="/" />);
-  const picker = await screen.findByRole('group', { name: 'Show account' });
-  await user.click(within(picker).getByRole('button', { name: '7 Day Saver' }));
+  await showAccount(user, '7 Day Saver');
   const card = (await screen.findByText('Moved in')).closest('section')!;
   expect(within(card).getAllByText(/2 400,00/).length).toBeGreaterThan(0);
   expect(screen.queryByText('Groups')).not.toBeInTheDocument();
-  expect(within(card).getByRole('link', { name: 'See its transactions' })).toHaveAttribute(
+  // Its recent moves fill the page, with a link to all its transactions.
+  const moves = screen.getByRole('region', { name: 'Recent moves' });
+  expect(within(moves).getAllByText(/from Main/).length).toBeGreaterThan(0);
+  expect(within(moves).getByRole('link', { name: 'See its transactions' })).toHaveAttribute(
     'href',
     expect.stringMatching(/^\/transactions\?account=/),
   );
