@@ -530,7 +530,12 @@ export function HomePage() {
             </details>
           )}
 
-          {!account && <SubscriptionsCard data={data} period={period} today={today} />}
+          <SubscriptionsCard
+            data={data}
+            period={period}
+            today={today}
+            accountId={account?.id ?? null}
+          />
 
           {summary.incomeByCategory.length > 0 && (
             <ListGroup header="Income" className="home-section">

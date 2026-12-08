@@ -13,6 +13,12 @@ export interface SubscriptionInput {
   /** A due date: the next one, or any past one (later ones follow the frequency). */
   dueDate: IsoDate;
   categoryId: string | null;
+  /**
+   * The account it's paid from: only that account's transactions count as its payment, and it
+   * shows under that account on Bills. Null: any account (bills from before accounts were set).
+   * Leave out when editing to keep the bill's current account.
+   */
+  accountId?: string | null;
 }
 
 /** Days either side of the due date in which a payment counts as this occurrence's. */
@@ -30,7 +36,14 @@ export async function saveSubscription(
     throw new DomainError('Enter an amount greater than zero');
   }
   const existing = input.id ? await store.recurringRules.get(input.id) : undefined;
-  const { categoryId: _old, ...rest } = existing ?? ({} as Partial<RecurringRule>);
+  const {
+    categoryId: _old,
+    accountId: _oldAccount,
+    ...rest
+  } = existing ?? ({} as Partial<RecurringRule>);
+  const accountId = input.accountId === undefined ? (existing?.accountId ?? null) : input.accountId;
+  const account = accountId ? await store.accounts.get(accountId) : undefined;
+  if (accountId && !account) throw new DomainError('Choose an account');
   return saveRecurringRule(
     store,
     {
@@ -42,7 +55,10 @@ export async function saveSubscription(
       frequency: input.frequency,
       startDate: input.dueDate,
       ...(input.categoryId ? { categoryId: input.categoryId } : {}),
-      workspace: existing?.workspace ?? 'personal',
+      ...(account ? { accountId: account.id } : {}),
+      // Payments only match transactions in the same workspace, so a business account's bill is a
+      // business item.
+      workspace: account?.workspace ?? existing?.workspace ?? 'personal',
       active: existing?.active ?? true,
       matchWindowDays: existing?.matchWindowDays ?? MATCH_WINDOW_DAYS,
       alertLeadDays: existing?.alertLeadDays ?? 3,
@@ -51,7 +67,7 @@ export async function saveSubscription(
   );
 }
 
-/** Add subscriptions found in the transactions, as monthly items. */
+/** Add subscriptions found in the transactions, as monthly items on the account they were paid from. */
 export async function addSuggestedSubscriptions(
   store: FinanceStore,
   suggestions: readonly SubscriptionSuggestion[],
@@ -66,6 +82,7 @@ export async function addSuggestedSubscriptions(
         frequency: 'monthly',
         dueDate: s.lastDate,
         categoryId: s.categoryId,
+        accountId: s.accountId,
       },
       clock,
     );
