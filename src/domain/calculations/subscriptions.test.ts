@@ -1,7 +1,12 @@
 import { makeCategory, makeTxn } from '@/test/factories';
 import type { RecurringRule } from '@/domain/models';
 import { payeeName } from '@/domain/text';
-import { subscriptionRows, subscriptionTotals, suggestSubscriptions } from './subscriptions';
+import {
+  billsForAccount,
+  subscriptionRows,
+  subscriptionTotals,
+  suggestSubscriptions,
+} from './subscriptions';
 
 const TS = '2026-01-01T00:00:00.000Z';
 const rule = (id: string, overrides: Partial<RecurringRule> = {}): RecurringRule => ({
@@ -110,22 +115,55 @@ describe('subscriptions found in transactions', () => {
     const s = suggestSubscriptions(listed, txns, categories, TODAY);
     expect(s).toEqual([
       {
-        key: 'netflix',
+        key: 'main:netflix',
         name: 'Netflix',
         amountCents: 19_900,
         categoryId: 'cat-subs',
+        accountId: 'main',
         lastDate: '2026-11-18',
         count: 1,
       },
       {
-        key: 'openai chatgpt',
+        key: 'main:openai chatgpt',
         name: 'Openai Chatgpt',
         amountCents: 38_500,
         categoryId: 'cat-subs',
+        accountId: 'main',
         lastDate: '2026-11-06',
         count: 2,
       },
     ]);
+  });
+
+  it('keeps each account’s subscriptions apart', () => {
+    const txns = [
+      charge(38_000, '2026-11-06', 'Openai Chatgpt'),
+      charge(25_000, '2026-11-08', 'Adobe Creative Cloud', { accountId: 'rf' }),
+      charge(38_000, '2026-11-07', 'Openai Chatgpt', { accountId: 'rf' }),
+    ];
+    // ChatGPT is listed on Main only, so the business's ChatGPT is still suggested.
+    const listed = [rule('Openai Chatgpt', { accountId: 'main', startDate: '2026-11-06' })];
+    const all = suggestSubscriptions(listed, txns, categories, TODAY);
+    expect(all.map((s) => [s.accountId, s.name])).toEqual([
+      ['rf', 'Adobe Creative Cloud'],
+      ['rf', 'Openai Chatgpt'],
+    ]);
+    expect(suggestSubscriptions(listed, txns, categories, TODAY, 'main')).toEqual([]);
+
+    const rows = subscriptionRows(
+      [
+        rule('chatgpt', { accountId: 'main', startDate: '2026-10-06' }),
+        rule('adobe', { accountId: 'rf' }),
+      ],
+      txns,
+      PERIOD,
+      TODAY,
+    );
+    expect(billsForAccount(rows, 'rf').map((r) => r.rule.id)).toEqual(['adobe']);
+    expect(billsForAccount(rows, null)).toHaveLength(2);
+    // A bill on Main isn't paid by the business account's charge.
+    expect(rows.find((r) => r.rule.id === 'chatgpt')).toMatchObject({ state: 'paid' });
+    expect(rows.find((r) => r.rule.id === 'chatgpt')?.transaction?.accountId).toBe('main');
   });
 
   it('suggests nothing without a subscription category', () => {

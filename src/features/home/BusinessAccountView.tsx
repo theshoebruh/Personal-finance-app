@@ -14,6 +14,7 @@ import { type ChartColour, Donut } from '@/components/charts';
 import { Sheet } from '@/components/Sheet';
 import { ListGroup, ListRow } from '@/components/ListRow';
 import type { useBuckets } from './useBuckets';
+import { SubscriptionsCard } from '../subscriptions/SubscriptionsCard';
 
 /** Category colours, in order, for a business's spending chart. */
 const COLOURS: ChartColour[] = [1, 2, 3, 4, 5, 6];
@@ -31,7 +32,7 @@ export function BusinessAccountView({
   balance: CurrentBalance;
   buckets: NonNullable<ReturnType<typeof useBuckets>>;
 }) {
-  const { store } = useApp();
+  const { store, today } = useApp();
   const { run, statusNode } = useStatus();
   const [setupOpen, setSetupOpen] = useState(false);
   const { data, period, transactions } = buckets;
@@ -191,6 +192,7 @@ export function BusinessAccountView({
           ))}
         </ListGroup>
       )}
+      <SubscriptionsCard data={data} period={period} today={today} accountId={account.id} />
       {statusNode}
     </>
   );

@@ -151,3 +151,58 @@ it('shows a summary on Home once there are items', async () => {
     await screen.findByRole('link', { name: /Bills & subscriptions.*1 of 1 paid/ }),
   ).toBeInTheDocument();
 });
+
+it('keeps each account’s bills apart', async () => {
+  localStorage.clear();
+  const rf = await createAccount(store, {
+    name: 'Redline Faith',
+    type: 'current',
+    workspace: 'business',
+    openingBalanceCents: 0,
+    openingBalanceDate: addDays(start, -40),
+    includeInSpendable: true,
+  });
+  await createTransaction(store, {
+    accountId: rf.id,
+    date: start,
+    description: 'Adobe Creative Cloud',
+    amountCents: 25_000,
+    type: 'expense',
+    categoryId: 'cat-biz-software',
+  });
+  const user = userEvent.setup({ delay: null });
+  render(<App db={db} store={store} initialPath="/subscriptions" />);
+
+  // Main's ChatGPT, added from the suggestions, goes on Main.
+  await user.click(await screen.findByRole('button', { name: 'Add Openai Chatgpt' }));
+  await screen.findByText('Openai Chatgpt added');
+  const main = (await store.accounts.list()).find((a) => a.name === 'Main')!;
+  expect((await store.recurringRules.list())[0]).toMatchObject({ accountId: main.id });
+
+  // Switch Bills to Redline Faith and add its bill there.
+  await user.click(screen.getByRole('button', { name: /^Show account/ }));
+  await user.click(await screen.findByRole('radio', { name: /Redline Faith/ }));
+  expect(await screen.findByText('No bills for Redline Faith yet.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Add a bill' }));
+  expect(screen.getByLabelText('Account')).toHaveValue(rf.id);
+  await user.type(screen.getByLabelText('Name'), 'Adobe');
+  await user.type(screen.getByLabelText('Amount (R)'), '250');
+  const date = screen.getByLabelText('Date it goes off');
+  await user.clear(date);
+  await user.type(date, start);
+  await user.click(screen.getByRole('button', { name: 'Add to list' }));
+  await screen.findByText('Adobe added');
+  const adobe = (await store.recurringRules.list()).find((r) => r.name === 'Adobe')!;
+  expect(adobe).toMatchObject({ accountId: rf.id, workspace: 'business' });
+  const list = screen.getByText('Your list').closest('section')!;
+  expect(await within(list).findByText('Adobe')).toBeInTheDocument();
+  expect(within(list).queryByText('Openai Chatgpt')).not.toBeInTheDocument();
+
+  // All: one list per account.
+  await user.click(screen.getByRole('button', { name: /^Show account/ }));
+  await user.click(await screen.findByRole('radio', { name: /All/ }));
+  expect(await screen.findByRole('list', { name: 'Main bills' })).toHaveTextContent(
+    'Openai Chatgpt',
+  );
+  expect(screen.getByRole('list', { name: 'Redline Faith bills' })).toHaveTextContent('Adobe');
+});

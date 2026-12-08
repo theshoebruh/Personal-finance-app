@@ -255,3 +255,14 @@
 .bill-item > .list-row::before {
   display: none;
 }
+
+/* Bills under "All": one list per account. */
+.bills-account + .bills-account {
+  margin-top: var(--space-4);
+}
+.bills-account-title {
+  margin: 0 0 var(--space-2) var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}

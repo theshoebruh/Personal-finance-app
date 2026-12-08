@@ -6,6 +6,7 @@ import {
   type SubscriptionRow,
   type SubscriptionState,
   subscriptionRows,
+  billsForAccount,
   subscriptionTotals,
   suggestSubscriptions,
 } from '@/domain/calculations/subscriptions';
@@ -25,6 +26,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { Sheet } from '@/components/Sheet';
 import { StickyActions } from '@/components/StickyActions';
 import { CategoryPicker } from '../categories/CategoryPicker';
+import { AccountPicker } from '../home/AccountPicker';
 import { groupColour, useBuckets } from '../home/useBuckets';
 import './subscriptions.css';
 
@@ -97,19 +99,39 @@ function GroupLabel({ group }: { group: BudgetGroup | null }) {
   );
 }
 
+/** The account a new bill starts on: the one shown on Bills, else the first personal spendable one. */
+function defaultBillAccount(data: FinanceData, shown: string | null): string {
+  const open = data.accounts.filter((a) => a.active);
+  return (
+    (shown && open.some((a) => a.id === shown) ? shown : null) ??
+    open.find((a) => a.workspace === 'personal' && a.includeInSpendable)?.id ??
+    open[0]?.id ??
+    ''
+  );
+}
+
 function SubscriptionForm({
   data,
   rule,
   today,
+  shownAccountId,
   onDone,
   onClose,
 }: {
   data: FinanceData;
   rule: RecurringRule | null;
   today: string;
+  /** The account Bills is showing, used as a new bill's account. */
+  shownAccountId: string | null;
   onDone: (msg: string) => void;
   onClose: () => void;
 }) {
+  const openAccounts = data.accounts.filter((a) => a.active || a.id === rule?.accountId);
+  const [accountId, setAccountId] = useState(
+    rule ? (rule.accountId ?? '') : defaultBillAccount(data, shownAccountId),
+  );
+  const account = data.accounts.find((a) => a.id === accountId);
+  const workspace = account?.workspace ?? 'personal';
   const { store } = useApp();
   const [name, setName] = useState(rule?.name ?? '');
   const [amount, setAmount] = useState(rule ? centsToDecimalString(rule.amountCents) : '');
@@ -138,6 +160,7 @@ function SubscriptionForm({
         frequency,
         dueDate,
         categoryId: categoryId || null,
+        accountId: accountId || null,
       });
       onDone(rule ? `${name.trim()} updated` : `${name.trim()} added`);
     } catch (err) {
@@ -208,6 +231,32 @@ function SubscriptionForm({
             onChange={(e) => setDueDate(e.target.value)}
           />
         </Field>
+        <Field
+          label="Account"
+          htmlFor={`sub-account-${id}`}
+          hint="Only payments from this account count, and it shows under this account."
+        >
+          <select
+            id={`sub-account-${id}`}
+            value={accountId}
+            onChange={(e) => {
+              const next = data.accounts.find((a) => a.id === e.target.value);
+              const cat = data.categories.find((c) => c.id === categoryId);
+              // A business account uses business categories, and the other way round.
+              if (cat && next && cat.workspace !== 'both' && cat.workspace !== next.workspace) {
+                setCategoryId('');
+              }
+              setAccountId(e.target.value);
+            }}
+          >
+            {!accountId && <option value="">Any account</option>}
+            {openAccounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </Field>
         <div className="field">
           <span className="bill-form-label" id={`sub-cat-label-${id}`}>
             Category
@@ -237,7 +286,7 @@ function SubscriptionForm({
           categories={data.categories}
           groups={data.budgetGroups}
           kind="expense"
-          workspace="personal"
+          workspace={workspace}
           value={categoryId || null}
           onSelect={(cid) => setCategoryId(cid ?? '')}
           onClose={() => setPicking(false)}
@@ -377,9 +426,12 @@ export function SubscriptionsPage() {
     data ?? ({ budgetGroups: [], categories: [] } as unknown as FinanceData),
   );
   if (!buckets || !data) return <Loading />;
-  const { period } = buckets;
+  const { period, account, setAccountId } = buckets;
+  const shownId = account?.id ?? null;
 
-  const rows = subscriptionRows(data.recurringRules, data.transactions, period, today);
+  // The account chosen on Home (shared with Home and the group pages): its bills only, or all.
+  const allRows = subscriptionRows(data.recurringRules, data.transactions, period, today);
+  const rows = billsForAccount(allRows, shownId);
   const order: SubscriptionState[] = [
     'late',
     'due',
@@ -401,7 +453,25 @@ export function SubscriptionsPage() {
     data.transactions,
     data.categories,
     today,
+    shownId ?? undefined,
   );
+  // "All": one list per account (bills with no account last), when bills are on more than one.
+  const accountName = (id: string | undefined) =>
+    id ? (data.accounts.find((a) => a.id === id)?.name ?? 'Closed account') : 'Any account';
+  const sections: { key: string; title: string; rows: SubscriptionRow[] }[] = [];
+  for (const row of sorted) {
+    const key = shownId ? 'one' : (row.rule.accountId ?? '');
+    let section = sections.find((s) => s.key === key);
+    if (!section) {
+      section = { key, title: accountName(row.rule.accountId), rows: [] };
+      sections.push(section);
+    }
+    section.rows.push(row);
+  }
+  sections.sort((a, b) => (a.key === '' ? 1 : b.key === '' ? -1 : a.title.localeCompare(b.title)));
+  const showSectionTitles = !shownId && sections.length > 1;
+  const suggestionAccount = (id: string) =>
+    !shownId && new Set(suggestions.map((s) => s.accountId)).size > 1 ? accountName(id) : null;
   const shownSuggestions = allSuggestions ? suggestions : suggestions.slice(0, SUGGESTIONS_SHOWN);
 
   // Monthly cost per group.
@@ -426,6 +496,16 @@ export function SubscriptionsPage() {
           <>
             This period · {formatShort(period.start)} – {formatShort(period.end)}
           </>
+        }
+        accessory={
+          <div className="chip-row bills-chips">
+            <AccountPicker
+              accounts={data.accounts}
+              transactions={data.transactions}
+              value={shownId ?? ''}
+              onChange={setAccountId}
+            />
+          </div>
         }
       />
 
@@ -481,7 +561,10 @@ export function SubscriptionsPage() {
         </h2>
         {rows.length === 0 ? (
           <div className="card">
-            <Empty title="Nothing on your list yet." icon="bills">
+            <Empty
+              title={account ? `No bills for ${account.name} yet.` : 'Nothing on your list yet.'}
+              icon="bills"
+            >
               <p className="small muted">
                 Add the subscriptions and bills you want to keep an eye on, like ChatGPT, Netflix or
                 rent. Each one shows whether this period’s payment has gone through.
@@ -489,17 +572,25 @@ export function SubscriptionsPage() {
             </Empty>
           </div>
         ) : (
-          <ul className="list-group bills-list">
-            {sorted.map((row) => (
-              <ItemRow
-                key={row.rule.id}
-                row={row}
-                group={groupOf(row.rule.categoryId)}
-                run={run}
-                onOpen={() => setMenuFor(row.rule.id)}
-              />
-            ))}
-          </ul>
+          sections.map((section) => (
+            <div key={section.key} className="bills-account">
+              {showSectionTitles && <h3 className="bills-account-title">{section.title}</h3>}
+              <ul
+                className="list-group bills-list"
+                aria-label={showSectionTitles ? `${section.title} bills` : undefined}
+              >
+                {section.rows.map((row) => (
+                  <ItemRow
+                    key={row.rule.id}
+                    row={row}
+                    group={groupOf(row.rule.categoryId)}
+                    run={run}
+                    onOpen={() => setMenuFor(row.rule.id)}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))
         )}
       </section>
 
@@ -533,6 +624,7 @@ export function SubscriptionsPage() {
                     <span className="list-row-sub">
                       <Money cents={s.amountCents} /> · last paid <DateText date={s.lastDate} />
                       {s.count > 1 && <> · {s.count} times</>}
+                      {suggestionAccount(s.accountId) && <> · {suggestionAccount(s.accountId)}</>}
                     </span>
                   </span>
                   <span className="list-row-trail">
@@ -609,6 +701,7 @@ export function SubscriptionsPage() {
           data={data}
           rule={editing === 'new' ? null : editing}
           today={today}
+          shownAccountId={shownId}
           onDone={(msg) =>
             void run(async () => {
               setEditing(null);

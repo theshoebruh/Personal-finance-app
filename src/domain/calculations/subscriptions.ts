@@ -114,6 +114,8 @@ export interface SubscriptionSuggestion {
   name: string;
   amountCents: Cents;
   categoryId: string;
+  /** The account it was paid from; the bill is added to that account. */
+  accountId: string;
   /** The latest charge, used as the item's first due date so it shows as paid when it is. */
   lastDate: IsoDate;
   count: number;
@@ -129,15 +131,18 @@ export function subscriptionCategoryIds(categories: readonly Category[]): Set<st
 const LOOKBACK_DAYS = 100;
 
 /**
- * Payees in a subscription category over the last ~3 months that aren't on the list yet, newest
- * charge first. Covered means an item already matched one of the payee's charges, or an item's name
- * and the payee's name contain one another.
+ * Payees in a subscription category over the last ~3 months that aren't on the list yet, one per
+ * payee per account, newest charge first. Covered means an item already matched one of the payee's
+ * charges, or an item on the same account (or with no account) has a name that contains the payee's
+ * or is contained in it.
  */
 export function suggestSubscriptions(
   rules: readonly RecurringRule[],
   transactions: readonly Transaction[],
   categories: readonly Category[],
   today: IsoDate,
+  /** Only charges from this account (all accounts when omitted). */
+  accountId?: string,
 ): SubscriptionSuggestion[] {
   const subCats = subscriptionCategoryIds(categories);
   if (subCats.size === 0) return [];
@@ -150,7 +155,8 @@ export function suggestSubscriptions(
       t.categoryId !== null &&
       subCats.has(t.categoryId) &&
       t.date >= from &&
-      t.date <= today,
+      t.date <= today &&
+      (!accountId || t.accountId === accountId),
   );
   const items = rules.filter(isSubscription);
   const matched = new Set(
@@ -159,27 +165,45 @@ export function suggestSubscriptions(
       .filter((id): id is string => !!id),
   );
   for (const t of transactions) if (t.recurringRuleId) matched.add(t.id);
-  const itemNames = items.map((r) => normaliseText(r.name)).filter(Boolean);
+  const named = items
+    .map((r) => ({ name: normaliseText(r.name), accountId: r.accountId }))
+    .filter((r) => r.name);
 
-  const byPayee = new Map<string, Transaction[]>();
+  const byPayee = new Map<string, { payee: string; accountId: string; txns: Transaction[] }>();
   for (const t of charges) {
-    const key = normaliseText(payeeName(t.description));
-    if (!key) continue;
-    byPayee.set(key, [...(byPayee.get(key) ?? []), t]);
+    const payee = normaliseText(payeeName(t.description));
+    if (!payee) continue;
+    const key = `${t.accountId}:${payee}`;
+    const entry = byPayee.get(key) ?? { payee, accountId: t.accountId, txns: [] };
+    entry.txns.push(t);
+    byPayee.set(key, entry);
   }
   const out: SubscriptionSuggestion[] = [];
-  for (const [key, txns] of byPayee) {
+  for (const [key, { payee, accountId: acc, txns }] of byPayee) {
     if (txns.some((t) => matched.has(t.id))) continue;
-    if (itemNames.some((n) => n.includes(key) || key.includes(n))) continue;
+    const covered = named.some(
+      (r) =>
+        (!r.accountId || r.accountId === acc) && (r.name.includes(payee) || payee.includes(r.name)),
+    );
+    if (covered) continue;
     const latest = [...txns].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0]!;
     out.push({
       key,
       name: payeeName(latest.description),
       amountCents: Math.abs(latest.amountCents),
       categoryId: latest.categoryId!,
+      accountId: acc,
       lastDate: latest.date,
       count: txns.length,
     });
   }
   return out.sort((a, b) => (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0));
+}
+
+/** Bills for one account (all bills when `accountId` is null). */
+export function billsForAccount<T extends { rule: RecurringRule }>(
+  rows: readonly T[],
+  accountId: string | null,
+): T[] {
+  return accountId ? rows.filter((r) => r.rule.accountId === accountId) : [...rows];
 }
