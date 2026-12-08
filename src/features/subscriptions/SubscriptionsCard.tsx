@@ -1,11 +1,11 @@
-import { Link } from 'react-router';
 import type { FinanceData } from '@/app/AppContext';
 import { subscriptionRows, subscriptionTotals } from '@/domain/calculations/subscriptions';
 import type { IsoDate } from '@/domain/dates';
-import { Icon } from '@/components/icons';
-import { Money } from '@/components/ui';
+import { ListGroup, ListRow } from '@/components/ListRow';
+import { Badge, Money } from '@/components/ui';
+import './subscriptions.css';
 
-/** Home: how many of this period's subscriptions and bills are paid, and what's still to come. */
+/** Home: how many of this period's bills are paid, and what's still to come (one row → Bills). */
 export function SubscriptionsCard({
   data,
   period,
@@ -25,22 +25,30 @@ export function SubscriptionsCard({
   const late = rows.filter((r) => r.state === 'late').length;
   const { toComeCents } = subscriptionTotals(rows);
   return (
-    <Link to="/subscriptions" className="card sub-home-card">
-      <Icon name="repeat" size={20} />
-      <span className="sub-home-body">
-        <span className="sub-home-title">Subscriptions & bills</span>
-        <span className="small muted">
-          {paid} of {rows.length} paid
-          {toComeCents > 0 && (
-            <>
-              {' '}
-              · <Money cents={toComeCents} /> still to come
-            </>
-          )}
-          {late > 0 && <span className="warning-text"> · {late} not seen yet</span>}
-        </span>
-      </span>
-      <Icon name="chevron-right" size={18} />
-    </Link>
+    <ListGroup label="Bills" className="sub-home">
+      <ListRow
+        to="/subscriptions"
+        icon="bills"
+        title="Bills & subscriptions"
+        subtitle={
+          <>
+            {paid} of {rows.length} paid
+            {toComeCents > 0 && (
+              <>
+                {' '}
+                · <Money cents={toComeCents} /> to come
+              </>
+            )}
+          </>
+        }
+        trailing={
+          late > 0 ? (
+            <Badge kind="late">{late} not seen</Badge>
+          ) : paid === rows.length ? (
+            <Badge kind="paid">All paid</Badge>
+          ) : undefined
+        }
+      />
+    </ListGroup>
   );
 }

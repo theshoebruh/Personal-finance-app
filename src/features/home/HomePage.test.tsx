@@ -85,8 +85,10 @@ it('opens a group and moves a transaction to another category', async () => {
   const user = userEvent.setup({ delay: null });
   render(<App db={db} store={store} initialPath="/group/grp-wants" />);
   expect(await screen.findByRole('heading', { level: 1, name: 'Wants' })).toBeInTheDocument();
-  const select = await screen.findByLabelText('Category for Spar snacks');
-  await user.selectOptions(select, 'cat-groceries');
+  // The category pill opens the category picker sheet.
+  await user.click(await screen.findByRole('button', { name: /^Category for Spar snacks:/ }));
+  const picker = screen.getByRole('dialog', { name: 'Category for Spar snacks' });
+  await user.click(within(picker).getByRole('radio', { name: 'Groceries' }));
   await waitFor(async () =>
     expect(
       (await store.transactions.list()).find((t) => t.description === 'Spar snacks')?.categoryId,

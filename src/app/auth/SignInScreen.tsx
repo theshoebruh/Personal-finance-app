@@ -1,6 +1,18 @@
 import { useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Alert, Field } from '@/components/ui';
+import './auth.css';
+
+const LOGO_SRC = `${import.meta.env.BASE_URL}pwa-192x192.png`;
+
+function AuthBrand() {
+  return (
+    <div className="auth-brand">
+      <img className="auth-logo" src={LOGO_SRC} alt="" width={64} height={64} />
+      <p className="auth-app-name">Personal Finance Hub</p>
+    </div>
+  );
+}
 
 type Mode = 'sign_in' | 'sign_up' | 'reset';
 
@@ -89,14 +101,9 @@ export function SignInScreen({ client }: { client: SupabaseClient }) {
         : 'Reset your password';
   return (
     <main className="auth-screen">
-      <form
-        className="card form auth-card"
-        onSubmit={submit}
-        noValidate
-        aria-labelledby="auth-title"
-      >
-        <div>
-          <p className="muted small">Personal Finance Hub</p>
+      <form className="form auth-card" onSubmit={submit} noValidate aria-labelledby="auth-title">
+        <AuthBrand />
+        <div className="auth-intro">
           <h1 id="auth-title">{title}</h1>
           <p className="small muted">
             Signing in keeps your budget in sync between your PC and phone. Your records are stored
@@ -135,7 +142,7 @@ export function SignInScreen({ client }: { client: SupabaseClient }) {
             />
           </Field>
         )}
-        <button type="submit" className="btn btn-primary" disabled={busy}>
+        <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
           {busy
             ? 'Please wait…'
             : mode === 'sign_in'
@@ -144,27 +151,19 @@ export function SignInScreen({ client }: { client: SupabaseClient }) {
                 ? 'Create account'
                 : 'Send reset link'}
         </button>
-        <div className="btn-row">
+        <div className="auth-links">
           {mode !== 'sign_in' && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setMode('sign_in')}
-            >
+            <button type="button" className="btn btn-ghost" onClick={() => setMode('sign_in')}>
               I have an account
             </button>
           )}
           {mode !== 'sign_up' && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setMode('sign_up')}
-            >
+            <button type="button" className="btn btn-ghost" onClick={() => setMode('sign_up')}>
               Create an account
             </button>
           )}
           {mode !== 'reset' && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMode('reset')}>
+            <button type="button" className="btn btn-ghost" onClick={() => setMode('reset')}>
               Forgot password?
             </button>
           )}
@@ -194,12 +193,8 @@ export function SetNewPassword({ client, onDone }: { client: SupabaseClient; onD
   }
   return (
     <main className="auth-screen">
-      <form
-        className="card form auth-card"
-        onSubmit={submit}
-        noValidate
-        aria-labelledby="newpw-title"
-      >
+      <form className="form auth-card" onSubmit={submit} noValidate aria-labelledby="newpw-title">
+        <AuthBrand />
         <h1 id="newpw-title">Choose a new password</h1>
         {error && <Alert tone="negative">{error}</Alert>}
         <Field label="New password" htmlFor="new-password">
@@ -211,7 +206,7 @@ export function SetNewPassword({ client, onDone }: { client: SupabaseClient; onD
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
-        <button type="submit" className="btn btn-primary" disabled={busy}>
+        <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
           Save new password
         </button>
       </form>

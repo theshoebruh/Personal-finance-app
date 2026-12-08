@@ -1,0 +1,184 @@
+/* Ask: chat bubbles, suggestion chips and a composer pinned above the tab bar. Tokens only. */
+
+.ask-page {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.ask-intro {
+  display: grid;
+  gap: var(--space-3);
+}
+.ask-intro-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.ask-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* Suggestion chips wrap their text (up to 3 lines) instead of scrolling. */
+.ask-suggestions .ask-chip {
+  height: auto;
+  min-height: 34px;
+  max-width: 100%;
+  padding-block: 7px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+/* Thread */
+.ask-thread {
+  display: grid;
+  gap: var(--space-3);
+}
+.ask-thread:empty {
+  display: none;
+}
+.ask-turn {
+  display: grid;
+  gap: var(--space-3);
+}
+.ask-page .ask-question {
+  justify-self: end;
+  max-width: 80%;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 18px 18px 6px 18px;
+  background: var(--color-accent-bg);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.ask-page .ask-answer {
+  justify-self: start;
+  max-width: 92%;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 18px 18px 18px 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-page .ask-thinking {
+  color: var(--color-text-muted);
+}
+.ask-problem {
+  max-width: 92%;
+}
+.ask-problem .alert {
+  margin: 0;
+}
+
+.ask-footer {
+  display: grid;
+  gap: var(--space-1);
+}
+.ask-footer p {
+  margin: 0;
+}
+.ask-turn-off {
+  margin: 0;
+}
+.ask-turn-off .btn {
+  padding-inline: 0;
+}
+
+/* The page leaves room for the pinned composer. */
+.main:has(.ask-composer) {
+  padding-bottom: calc(
+    var(--tabbar-h) + var(--tabbar-overhang) + var(--safe-bottom) + var(--input-h) + var(--space-7)
+  );
+}
+
+/* Composer: pinned above the tab bar (clear of the raised Add button) and the home indicator. */
+.ask-composer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom));
+  z-index: calc(var(--z-bar) - 1);
+  padding: var(--space-2) calc(var(--gutter) + var(--safe-right)) var(--tabbar-overhang)
+    calc(var(--gutter) + var(--safe-left));
+  background: var(--color-bar-bg);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.ask-composer-field {
+  position: relative;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.ask-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--input-h);
+  padding: 12px 56px 12px 14px;
+  border-radius: 24px;
+  resize: none;
+  line-height: 1.4;
+  overflow-y: auto;
+}
+.ask-send {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: grid;
+  place-items: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  cursor: pointer;
+  transition: opacity var(--dur-fast);
+}
+.ask-send:disabled {
+  background: var(--color-surface-3);
+  color: var(--color-text-faint);
+  cursor: default;
+}
+.ask-send:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Phones: the tab bar hides while typing, so the composer drops to the bottom edge. */
+@media (max-width: 899px) and (pointer: coarse) {
+  .ask-composer:focus-within {
+    bottom: var(--safe-bottom);
+    padding-bottom: var(--space-2);
+  }
+}
+
+/* Desktop: no bottom tab bar; keep the composer at the foot of the content column. */
+@media (min-width: 900px) {
+  .ask-composer {
+    position: sticky;
+    bottom: 0;
+    padding: var(--space-3) 0;
+    border-top: 0;
+    background: linear-gradient(to bottom, transparent, var(--color-bg) 12px);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .main:has(.ask-composer) {
+    padding-bottom: var(--space-4);
+  }
+}

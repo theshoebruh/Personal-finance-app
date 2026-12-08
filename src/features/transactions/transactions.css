@@ -1,0 +1,458 @@
+/*
+ * Activity (TransactionsPage.tsx, TxnRow.tsx) and the add/edit forms (TransactionForms.tsx).
+ * Tokens only. Imported by the page and the forms (the forms also open on any route via Layout).
+ */
+
+/* ------------------------------------------------------------------ Page bar and accessory */
+
+.txn-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.txn-accessory {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+.txn-accessory .removable-chips {
+  margin: 0;
+}
+.txn-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.txn-search > svg {
+  position: absolute;
+  left: 14px;
+  color: var(--color-text-faint);
+  pointer-events: none;
+}
+.txn-search input {
+  width: 100%;
+  padding-left: 42px;
+}
+
+/* ------------------------------------------------------------------ Count line */
+
+.txn-count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-1) 0 0;
+}
+.txn-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--touch-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--text-meta);
+  cursor: pointer;
+}
+.txn-count svg {
+  color: var(--color-text-faint);
+}
+.txn-select-all {
+  font-size: var(--text-meta);
+  min-height: var(--touch-min);
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ Day groups */
+
+.txn-days {
+  display: grid;
+  gap: var(--space-2);
+}
+.txn-day-head {
+  position: sticky;
+  top: calc(48px + var(--safe-top));
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin: 0 calc(-1 * var(--gutter));
+  padding: var(--space-2) var(--gutter) 6px;
+  background: var(--color-bg);
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-text-muted);
+}
+.txn-day-net {
+  color: var(--color-text-faint);
+  font-weight: 500;
+}
+@media (min-width: 900px) {
+  .txn-day-head {
+    top: 0;
+    margin: 0;
+    padding-inline: var(--space-1);
+  }
+}
+
+.txn-list-m {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-1) 0 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-hairline);
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ TxnRow */
+
+.txn-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.txn-row + .txn-row {
+  border-top: 1px solid var(--color-hairline);
+}
+.txn-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 60px;
+  margin: 0;
+  padding: var(--row-pad-y) var(--space-1) var(--row-pad-y) var(--card-pad);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.txn-row-main:active {
+  background: var(--color-surface-2);
+}
+.txn-row-main:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.txn-row[data-selecting] .txn-row-main {
+  padding-right: var(--card-pad);
+}
+.txn-row[data-disabled] .txn-row-main {
+  cursor: default;
+  opacity: 0.55;
+}
+.txn-row-check,
+.txn-row-check-placeholder {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.txn-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.txn-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--text-md);
+  font-weight: 520;
+  line-height: var(--leading-snug);
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.txn-row-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.txn-row-title > svg {
+  flex: none;
+  color: var(--color-text-faint);
+}
+.txn-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--text-meta);
+  line-height: var(--leading-snug);
+  color: var(--color-text-faint);
+}
+.txn-row-meta-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.txn-row-meta .badge {
+  flex: none;
+}
+.txn-row-amount {
+  flex: none;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-text);
+  text-align: right;
+  white-space: nowrap;
+}
+.txn-row-amount.positive {
+  color: var(--color-positive);
+}
+.txn-row-more {
+  flex: none;
+  color: var(--color-text-faint);
+}
+
+.txn-show-more {
+  margin-top: var(--space-2);
+}
+.txn-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+/* Bulk bar: keep the toast clear of it. */
+.txn-bulk-warn {
+  color: var(--color-warning);
+}
+.main:has(.txn-bulk) .status-toast {
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 112px);
+}
+
+/* ------------------------------------------------------------------ Filters sheet */
+
+.txn-filters {
+  display: grid;
+  gap: var(--space-3);
+}
+.txn-filters .field,
+.txn-form .field {
+  margin: 0;
+}
+.txn-filter-footer {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: var(--space-2);
+}
+.txn-filter-footer .btn {
+  min-height: var(--button-lg);
+}
+.txn-check {
+  min-height: var(--touch-min);
+  font-size: var(--text-sm);
+}
+
+/* ------------------------------------------------------------------ Forms (in sheets) */
+
+/* In a sheet, the form fills the body so its actions sit at the bottom even when it's short. */
+.sheet-body:has(> .txn-form) {
+  display: flex;
+  flex-direction: column;
+}
+.sheet-body > .txn-form {
+  flex: 1 0 auto;
+}
+.txn-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.txn-form-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.txn-form-pair input[type='date'] {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Amount: first, large, with an "R" prefix inside the field. */
+.txn-amount {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.txn-amount-prefix {
+  position: absolute;
+  left: 16px;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  color: var(--color-text-faint);
+  pointer-events: none;
+}
+.txn-form .txn-amount-input {
+  width: 100%;
+  min-height: 64px;
+  padding-left: 44px;
+  font-size: var(--display-sm);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.txn-kind {
+  display: grid;
+  gap: var(--space-1);
+}
+.txn-kind .segmented {
+  margin: 0;
+}
+.txn-kind-note,
+.txn-transfer-kind,
+.txn-form > .hint {
+  margin: 0;
+  font-size: var(--text-meta);
+  line-height: var(--leading-body);
+  color: var(--color-text-muted);
+}
+
+/* Category: a field-like button that opens the picker sheet. */
+.txn-picker-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--input-h);
+  padding: 0 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font: inherit;
+  font-size: max(16px, var(--text-md));
+  text-align: left;
+  cursor: pointer;
+}
+.txn-picker-button > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.txn-picker-button > svg {
+  flex: none;
+  color: var(--color-text-faint);
+}
+.txn-picker-button:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-ring);
+}
+
+/* "More details": type, direction, status, notes. */
+.txn-more {
+  border-top: 1px solid var(--color-hairline);
+  padding-top: var(--space-2);
+}
+.txn-more > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-link);
+  cursor: pointer;
+  list-style: none;
+}
+.txn-more > summary::-webkit-details-marker {
+  display: none;
+}
+.txn-more > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-left: var(--space-2);
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.txn-more[open] > summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+.txn-more-body {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+
+/* Transfer: From, swap, To. */
+.txn-transfer-accounts {
+  display: grid;
+  gap: var(--space-2);
+}
+.txn-swap {
+  justify-self: center;
+  margin: calc(-1 * var(--space-1)) 0;
+}
+.txn-transfer-kind {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.txn-convert-q {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.txn-linked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}
+.txn-linked p {
+  margin: 0;
+}
+
+/*
+ * Save sticks to the bottom of the sheet's scroller (the sheet body), above the home indicator,
+ * so it stays in reach while the form scrolls. The negative bottom cancels the body's padding.
+ */
+.txn-form-actions {
+  margin-top: auto;
+  position: sticky;
+  bottom: calc(-1 * (var(--space-4) + var(--safe-bottom)));
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: var(--space-2);
+  margin-inline: calc(-1 * var(--gutter));
+  margin-bottom: calc(-1 * (var(--space-4) + var(--safe-bottom)));
+  padding: var(--space-3) var(--gutter) calc(var(--space-4) + var(--safe-bottom));
+  border-top: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+}
+.txn-form-actions .btn {
+  min-height: var(--button-lg);
+}
+.txn-form-actions > :only-child {
+  grid-column: 1 / -1;
+}

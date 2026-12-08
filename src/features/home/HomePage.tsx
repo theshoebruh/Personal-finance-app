@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useApp } from '@/app/AppContext';
 import { type GroupLine, isGoalToReach } from '@/domain/calculations/buckets';
@@ -6,14 +7,28 @@ import { formatZAR, formatZARWhole } from '@/domain/money';
 import { currentBalance, singleAccountBalance } from '@/domain/calculations/balances';
 import { AccountPicker, SavingsAccountView } from './AccountPicker';
 import { BusinessAccountView } from './BusinessAccountView';
+import { PeriodChip } from './PeriodChip';
 import { loadDemoData } from '@/services/demoService';
-import { Alert, Card, CountUpMoney, DateText, Loading, Money, useStatus } from '@/components/ui';
+import {
+  Alert,
+  Card,
+  CountUpMoney,
+  DateText,
+  Money,
+  Skeleton,
+  SkeletonGroup,
+  SkeletonList,
+  useStatus,
+} from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { openGroup, shouldAnimateClick } from '@/app/viewTransition';
 import { PageHeader } from '@/components/PageHeader';
+import { ListGroup, ListRow } from '@/components/ListRow';
+import { StickyActions } from '@/components/StickyActions';
 import { Donut, Ring, fraction, type DonutSegment, type RingTone } from '@/components/charts';
-import { UNCATEGORISED_COLOUR, groupColour, groupHint, useBuckets } from './useBuckets';
+import { UNCATEGORISED_COLOUR, groupColour, useBuckets } from './useBuckets';
 import { SubscriptionsCard } from '../subscriptions/SubscriptionsCard';
+import './home.css';
 
 /**
  * Rings always use the group's own colour so the groups are easy to tell apart; whether a
@@ -37,6 +52,11 @@ export function goalText(line: GroupLine, mode: GoalMode): string {
 export function ringPercent(line: GroupLine, mode: GoalMode): number | null {
   if (mode === 'percent') return line.actualPercent;
   return line.targetCents > 0 ? Math.round((line.actualCents * 100) / line.targetCents) : null;
+}
+
+/** No goal to measure against (a Rand goal left at 0, or a 0% goal): the ring shows "No goal". */
+export function hasNoGoal(line: GroupLine): boolean {
+  return line.targetCents <= 0;
 }
 
 /** Over budget: a spending group past its goal, or less than nothing left over. */
@@ -87,16 +107,17 @@ export function LeftText({ line }: { line: GroupLine }) {
   );
 }
 
+/** A compact 2×2 tile: 56px ring, name, goal, amount of goal, status in words. */
 function GroupCard({ line, mode }: { line: GroupLine; mode: GoalMode }) {
   const name = line.group.name;
-  const hint = groupHint(line.group);
   const over = isOver(line);
+  const noGoal = hasNoGoal(line);
   const navigate = useNavigate();
   const to = `/group/${line.group.id}`;
   return (
     <Link
       to={to}
-      className={`group-card group-tone-${groupColour(line.group)}`}
+      className={`group-card home-tile group-tone-${groupColour(line.group)}`}
       data-over={over || undefined}
       onClick={(e) => {
         if (!shouldAnimateClick(e)) return;
@@ -104,34 +125,137 @@ function GroupCard({ line, mode }: { line: GroupLine; mode: GoalMode }) {
         openGroup(navigate, to, e.currentTarget);
       }}
     >
-      <Ring
-        value={fraction(Math.max(0, line.actualCents), Math.max(1, line.targetCents))}
-        label={
-          mode === 'amount'
-            ? `${name}: ${formatZAR(line.actualCents)} of ${formatZAR(line.targetCents)} goal, ${percentText(ringPercent(line, mode))} of goal`
-            : `${name}: ${formatZAR(line.actualCents)} of ${formatZAR(line.targetCents)} target, ${percentText(line.actualPercent)} of income (goal ${line.targetPercent}%)`
-        }
-        size={76}
-        thickness={8}
-        tone={ringTone(line)}
-      >
-        <span className="group-card-pct">{percentText(ringPercent(line, mode))}</span>
-      </Ring>
-      <span className="group-card-body">
-        <span className="group-card-title">
-          {name} <span className="faint">· goal {goalText(line, mode)}</span>
+      <span className="home-tile-top">
+        <span className="home-ring" data-empty={noGoal || undefined}>
+          <Ring
+            value={
+              noGoal ? 0 : fraction(Math.max(0, line.actualCents), Math.max(1, line.targetCents))
+            }
+            label={
+              noGoal
+                ? `${name}: ${formatZAR(line.actualCents)} spent, no goal set`
+                : mode === 'amount'
+                  ? `${name}: ${formatZAR(line.actualCents)} of ${formatZAR(line.targetCents)} goal, ${percentText(ringPercent(line, mode))} of goal`
+                  : `${name}: ${formatZAR(line.actualCents)} of ${formatZAR(line.targetCents)} target, ${percentText(line.actualPercent)} of income (goal ${line.targetPercent}%)`
+            }
+            size={56}
+            thickness={6}
+            tone={ringTone(line)}
+          >
+            {noGoal ? (
+              <span className="home-ring-empty">No goal</span>
+            ) : (
+              <span className="group-card-pct">{percentText(ringPercent(line, mode))}</span>
+            )}
+          </Ring>
         </span>
-        {hint && <span className="group-card-hint">{hint}</span>}
-        <span className="group-card-amounts">
-          <Money cents={line.actualCents} /> <span className="faint">of</span>{' '}
-          <Money cents={line.targetCents} />
-        </span>
-        <span className="group-card-left">
-          <LeftText line={line} />
-        </span>
+        <Icon name="chevron-right" size={16} />
       </span>
-      <Icon name="chevron-right" size={18} />
+      <span className="home-tile-name">{name}</span>
+      <span className="home-tile-goal">
+        {noGoal ? 'no goal set' : <>goal {goalText(line, mode)}</>}
+      </span>
+      <span className="home-tile-amounts">
+        {noGoal ? (
+          <>
+            <Money cents={line.actualCents} whole /> spent
+          </>
+        ) : (
+          <>
+            <Money cents={line.actualCents} whole /> / <Money cents={line.targetCents} whole />
+          </>
+        )}
+      </span>
+      <span className="home-tile-left">
+        <LeftText line={line} />
+      </span>
     </Link>
+  );
+}
+
+const DEMO_DISMISS_KEY = 'homeDemoNoteHidden';
+const CHECKLIST_DISMISS_KEY = 'homeChecklistHidden';
+
+function readFlag(storage: () => Storage, key: string): boolean {
+  try {
+    return storage().getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeFlag(storage: () => Storage, key: string) {
+  try {
+    storage().setItem(key, '1');
+  } catch {
+    // Storage unavailable: hidden until the page is reloaded.
+  }
+}
+
+/** The three getting-started steps; each ticks itself off from the data. */
+function Checklist({
+  hasAccount,
+  hasTransactions,
+  allCategorised,
+  onDismiss,
+}: {
+  hasAccount: boolean;
+  hasTransactions: boolean;
+  allCategorised: boolean;
+  onDismiss?: () => void;
+}) {
+  const step = (done: boolean, n: number) => (
+    <span className="home-step" data-done={done || undefined} aria-hidden="true">
+      {done ? <Icon name="check" size={16} /> : n}
+    </span>
+  );
+  const state = (done: boolean) => (done ? 'Done' : undefined);
+  return (
+    <ListGroup
+      header="Get started"
+      className="home-section"
+      footer={
+        onDismiss && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onDismiss}>
+            Hide these steps
+          </button>
+        )
+      }
+    >
+      <ListRow
+        to="/accounts"
+        state={{ fromLabel: 'Home' }}
+        leading={step(hasAccount, 1)}
+        title="Add your bank account"
+        subtitle={state(hasAccount) ?? 'With its balance'}
+      />
+      <ListRow
+        to="/import"
+        state={{ fromLabel: 'Home' }}
+        leading={step(hasTransactions, 2)}
+        title="Import a statement"
+        subtitle={state(hasTransactions) ?? 'CSV from your banking app'}
+      />
+      <ListRow
+        to="/categories"
+        state={{ fromLabel: 'Home' }}
+        leading={step(hasTransactions && allCategorised, 3)}
+        title="Check the categories"
+        subtitle={
+          state(hasTransactions && allCategorised) ??
+          'Fix any it got wrong; it learns for next time'
+        }
+      />
+    </ListGroup>
+  );
+}
+
+function HomeSkeleton() {
+  return (
+    <SkeletonGroup label="Loading your data…" className="home-skeleton">
+      <Skeleton shape="title" width="40%" />
+      <Skeleton shape="hero" />
+      <SkeletonList rows={4} />
+    </SkeletonGroup>
   );
 }
 
@@ -139,7 +263,13 @@ export function HomePage() {
   const { store, today } = useApp();
   const buckets = useBuckets();
   const { run, statusNode } = useStatus();
-  if (!buckets) return <Loading />;
+  const [demoHidden, setDemoHidden] = useState(() =>
+    readFlag(() => sessionStorage, DEMO_DISMISS_KEY),
+  );
+  const [checklistHidden, setChecklistHidden] = useState(() =>
+    readFlag(() => localStorage, CHECKLIST_DISMISS_KEY),
+  );
+  if (!buckets) return <HomeSkeleton />;
   const { data, account, setAccountId, period, summary, dayNumber, totalDays } = buckets;
   const balance = account
     ? singleAccountBalance(account, data.transactions)
@@ -150,56 +280,33 @@ export function HomePage() {
     return (
       <>
         <PageHeader title="Welcome" />
-        <Card className="hero onboarding">
-          <h2>Your money, sorted into groups</h2>
-          <p className="muted">
+        <div className="home-welcome">
+          <h2 className="home-welcome-title">Your money, sorted into groups</h2>
+          <p className="hero-sub">
             Import your bank statement and every transaction is sorted into Needs, Wants and
             Savings, or groups of your own. You see what you spent, what’s left, and how close you
             are to your goals.
           </p>
-          <ol className="steps-list">
-            <li>
-              <span className="steps-num" aria-hidden="true">
-                1
-              </span>
-              <span>
-                <Link to="/accounts">Add your bank account</Link> with its balance.
-              </span>
-            </li>
-            <li>
-              <span className="steps-num" aria-hidden="true">
-                2
-              </span>
-              <span>
-                <Link to="/import">Import a statement</Link> (CSV from your banking app).
-              </span>
-            </li>
-            <li>
-              <span className="steps-num" aria-hidden="true">
-                3
-              </span>
-              <span>Check the categories; fix any it got wrong and it learns for next time.</span>
-            </li>
-          </ol>
-          <div className="btn-row">
-            <Link className="btn btn-primary btn-lg" to="/accounts">
-              Add your bank account
-            </Link>
-            <button
-              type="button"
-              className="btn btn-lg"
-              onClick={() =>
-                void run(
-                  () => loadDemoData(store, today),
-                  'Demo data loaded — clear it any time in Settings',
-                )
-              }
-            >
-              Explore with demo data
-            </button>
-          </div>
-        </Card>
+        </div>
+        <Checklist hasAccount={false} hasTransactions={false} allCategorised={false} />
         {statusNode}
+        <StickyActions>
+          <Link className="btn btn-primary" to="/accounts" state={{ fromLabel: 'Home' }}>
+            Add account
+          </Link>
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              void run(
+                () => loadDemoData(store, today),
+                'Demo data loaded — clear it any time in Settings',
+              )
+            }
+          >
+            Explore with demo data
+          </button>
+        </StickyActions>
       </>
     );
   }
@@ -227,24 +334,46 @@ export function HomePage() {
       : []),
   ];
   const hasDemo = data.accounts.some((a) => a.isDemo);
+  const showChecklist = !checklistHidden && data.transactions.length === 0;
 
   return (
     <>
       <PageHeader
         title="Home"
-        subtitle={
-          period.awaitingSalarySince ? (
-            <>
-              Since <DateText date={period.start} /> · day {dayNumber} · waiting for salary
-            </>
-          ) : (
-            <>
-              <DateText date={period.start} /> – <DateText date={period.end} /> · day {dayNumber} of{' '}
-              {totalDays}
-            </>
-          )
+        accessory={
+          <div className="chip-row home-chips">
+            <AccountPicker
+              accounts={data.accounts}
+              transactions={data.transactions}
+              value={account?.id ?? ''}
+              onChange={setAccountId}
+            />
+            <PeriodChip period={period} dayNumber={dayNumber} totalDays={totalDays} />
+          </div>
         }
       />
+      {hasDemo && !demoHidden && (
+        <div className="home-demo">
+          <Icon name="info" size={18} />
+          <p>
+            Demo data ·{' '}
+            <Link to="/settings?section=data" state={{ fromLabel: 'Home' }}>
+              Clear in Settings
+            </Link>
+          </p>
+          <button
+            type="button"
+            className="icon-btn icon-btn-ghost"
+            aria-label="Hide the demo data note"
+            onClick={() => {
+              writeFlag(() => sessionStorage, DEMO_DISMISS_KEY);
+              setDemoHidden(true);
+            }}
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      )}
       {period.awaitingSalarySince && (
         <Alert tone="info">
           Payday was due on <DateText date={period.awaitingSalarySince} />, but your salary isn’t in
@@ -252,13 +381,6 @@ export function HomePage() {
           new period starts on that day.
         </Alert>
       )}
-      {hasDemo && (
-        <Alert tone="info">
-          You’re looking at demo data. <Link to="/settings">Clear it in Settings</Link> when you’re
-          ready.
-        </Alert>
-      )}
-      <AccountPicker accounts={data.accounts} value={account?.id ?? ''} onChange={setAccountId} />
 
       {account && account.workspace === 'business' ? (
         <BusinessAccountView account={account} balance={balance} buckets={buckets} />
@@ -266,7 +388,7 @@ export function HomePage() {
         <SavingsAccountView account={account} balance={balance} buckets={buckets} />
       ) : (
         <>
-          <Card className="hero">
+          <Card className="hero home-hero">
             <p className="hero-label">
               {account ? (
                 <>
@@ -311,7 +433,7 @@ export function HomePage() {
                 <CountUpMoney cents={summary.leftCents} countKey="home-left" tone />
               </div>
             </div>
-            <p className="period-explainer small muted">
+            <p className="period-explainer hero-sub">
               {summary.leftCents < 0 ? (
                 <>
                   {sinceWhen}, <Money cents={-summary.leftCents} /> more went out than came in. That
@@ -329,7 +451,75 @@ export function HomePage() {
                 </>
               )}
             </p>
-            {segments.length > 0 && (
+          </Card>
+
+          {showChecklist && (
+            <Checklist
+              hasAccount
+              hasTransactions={false}
+              allCategorised={false}
+              onDismiss={() => {
+                writeFlag(() => localStorage, CHECKLIST_DISMISS_KEY);
+                setChecklistHidden(true);
+              }}
+            />
+          )}
+
+          {summary.uncategorisedCents > 0 && (
+            <div className="alert alert-warning home-alert">
+              <span className="alert-icon" aria-hidden="true">
+                !
+              </span>
+              <p>
+                <Money cents={summary.uncategorisedCents} /> of spending has no category yet.
+              </p>
+              <Link
+                className="btn btn-sm"
+                to="/transactions?category=__none"
+                state={{ fromLabel: 'Home' }}
+              >
+                Sort them
+              </Link>
+            </div>
+          )}
+          {summary.goalMode === 'amount' && summary.targetTotalCents === 0 && (
+            <Alert tone="info">
+              Your goals are set as Rand amounts but none has an amount yet.{' '}
+              <Link to="/categories" state={{ fromLabel: 'Home' }}>
+                Set them
+              </Link>
+              .
+            </Alert>
+          )}
+          {summary.goalMode === 'percent' && summary.targetTotalPercent !== 100 && (
+            <Alert tone="info">
+              Your group goals add up to {summary.targetTotalPercent}%, not 100%.{' '}
+              <Link to="/categories" state={{ fromLabel: 'Home' }}>
+                Adjust them
+              </Link>
+              .
+            </Alert>
+          )}
+
+          <div className="home-section-head">
+            <h2 className="section-title">Groups</h2>
+            <Link className="card-link" to="/categories" state={{ fromLabel: 'Home' }}>
+              Edit groups
+            </Link>
+          </div>
+          <div className="group-grid home-groups">
+            {spendLines.map((l) => (
+              <GroupCard key={l.group.id} line={l} mode={summary.goalMode} />
+            ))}
+            {leftover && <GroupCard line={leftover} mode={summary.goalMode} />}
+          </div>
+
+          {segments.length > 0 && (
+            <details className="card home-disclosure">
+              <summary>
+                See spending by group
+                <span className="home-disclosure-chevron" aria-hidden="true" />
+              </summary>
               <Donut
                 segments={segments}
                 totalCents={summary.expenseCents}
@@ -337,56 +527,21 @@ export function HomePage() {
                 centreLabel="spent"
                 showPercent
               />
-            )}
-          </Card>
-
-          {summary.uncategorisedCents > 0 && (
-            <Alert
-              tone="warning"
-              action={
-                <Link className="btn btn-sm" to="/transactions?status=needs_review">
-                  Sort them
-                </Link>
-              }
-            >
-              <Money cents={summary.uncategorisedCents} /> of spending has no category yet, so it
-              isn’t in any group.
-            </Alert>
+            </details>
           )}
-          {summary.goalMode === 'amount' && summary.targetTotalCents === 0 && (
-            <Alert tone="info">
-              Your goals are set as Rand amounts but none has an amount yet.{' '}
-              <Link to="/categories">Set them</Link>.
-            </Alert>
-          )}
-          {summary.goalMode === 'percent' && summary.targetTotalPercent !== 100 && (
-            <Alert tone="info">
-              Your group goals add up to {summary.targetTotalPercent}%, not 100%.{' '}
-              <Link to="/categories">Adjust them</Link>.
-            </Alert>
-          )}
-
-          <h2 className="section-title">Groups</h2>
-          <div className="group-grid">
-            {spendLines.map((l) => (
-              <GroupCard key={l.group.id} line={l} mode={summary.goalMode} />
-            ))}
-            {leftover && <GroupCard line={leftover} mode={summary.goalMode} />}
-          </div>
 
           {!account && <SubscriptionsCard data={data} period={period} today={today} />}
 
           {summary.incomeByCategory.length > 0 && (
-            <Card title="Income">
-              <ul className="list">
-                {summary.incomeByCategory.map((c) => (
-                  <li key={c.categoryId || 'none'}>
-                    <span>{c.name}</span>
-                    <Money cents={c.cents} />
-                  </li>
-                ))}
-              </ul>
-            </Card>
+            <ListGroup header="Income" className="home-section">
+              {summary.incomeByCategory.map((c) => (
+                <ListRow
+                  key={c.categoryId || 'none'}
+                  title={c.name}
+                  trailing={<Money cents={c.cents} />}
+                />
+              ))}
+            </ListGroup>
           )}
         </>
       )}

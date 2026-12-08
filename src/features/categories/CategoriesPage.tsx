@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { useApp, useFinanceData } from '@/app/AppContext';
 import { type BudgetGroup, type Category, type GoalMode, MAX_BUDGET_GROUPS } from '@/domain/models';
 import { type Cents, centsToDecimalString, parseAmountToCents } from '@/domain/money';
@@ -19,62 +19,90 @@ import {
   setGroupAmounts,
   setGroupTargets,
 } from '@/services/categoriesService';
-import { Alert, Card, Loading, Money, useStatus } from '@/components/ui';
+import { Alert, Badge, Card, Loading, Money, useStatus } from '@/components/ui';
 import { addBusinessCategory, businessIsSetUp, setUpBusiness } from '@/services/businessService';
-import { useConfirm } from '@/components/ConfirmDialog';
+import { ActionSheet, type SheetAction } from '@/components/ActionSheet';
+import { Icon } from '@/components/icons';
+import { ListRow } from '@/components/ListRow';
 import { PageHeader } from '@/components/PageHeader';
+import { Segmented } from '@/components/Segmented';
+import { Sheet } from '@/components/Sheet';
+import { StickyActions } from '@/components/StickyActions';
 import { groupColour, groupHint } from '../home/useBuckets';
+import './categories.css';
 
 type Run = ReturnType<typeof useStatus>['run'];
 
 /** Needs, Wants and Savings can be renamed but not deleted; the leftover group never. */
 const BUILT_IN = new Set<string>([GROUP_IDS.needs, GROUP_IDS.wants, GROUP_IDS.savings]);
 
+const GOALS_FORM_ID = 'goals-form';
+
+const dotStyle = (g: Pick<BudgetGroup, 'colour'>) =>
+  ({ '--dot': `var(--chart-${groupColour(g)})` }) as CSSProperties;
+
+/** What the goal forms report to the page, which owns the sticky Save bar. */
+interface GoalsState {
+  dirty: boolean;
+  canSave: boolean;
+}
+
+function GoalLabel({ group }: { group: BudgetGroup }) {
+  return (
+    <span className="goal-name">
+      <span className="dot" style={dotStyle(group)} aria-hidden="true" />
+      {group.name}
+    </span>
+  );
+}
+
 function GoalsForm({
   groups,
   onSave,
+  onState,
 }: {
   groups: BudgetGroup[];
   onSave: (t: Record<string, number>) => void;
+  onState: (s: GoalsState) => void;
 }) {
-  const [values, setValues] = useState(() =>
-    Object.fromEntries(groups.map((g) => [g.id, String(g.targetPercent)])),
-  );
+  const initial = () => Object.fromEntries(groups.map((g) => [g.id, String(g.targetPercent)]));
+  const [values, setValues] = useState(initial);
   const parsed = Object.fromEntries(groups.map((g) => [g.id, Number(values[g.id] ?? 0)]));
   const total = Math.round(groups.reduce((s, g) => s + (parsed[g.id] || 0), 0) * 100) / 100;
+  const dirty = groups.some((g) => (values[g.id] ?? '') !== String(g.targetPercent));
+  const canSave = total === 100;
+  useEffect(() => onState({ dirty, canSave }), [dirty, canSave, onState]);
   return (
     <form
+      id={GOALS_FORM_ID}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
         onSave(parsed);
       }}
     >
-      <div className="goal-inputs">
+      <div className="goal-grid">
         {groups.map((g) => (
-          <label key={g.id} className="goal-input">
-            <span>
-              <span className={`swatch chart-${groupColour(g)}`} aria-hidden="true" /> {g.name}
-            </span>
-            <span className="input-suffix">
+          <label key={g.id} className="goal-field">
+            <GoalLabel group={g} />
+            <span className="input-with-suffix">
               <input
                 inputMode="decimal"
                 value={values[g.id] ?? ''}
                 aria-label={`${g.name} goal (% of income)`}
                 onChange={(e) => setValues((v) => ({ ...v, [g.id]: e.target.value }))}
               />
-              %
+              <span className="input-suffix" aria-hidden="true">
+                %
+              </span>
             </span>
           </label>
         ))}
       </div>
-      <div className="row-between">
-        <span className={total === 100 ? 'small positive' : 'small negative'} aria-live="polite">
-          Total {total}%{total === 100 ? '' : ' — needs to be 100%'}
-        </span>
-        <button type="submit" className="btn btn-primary" disabled={total !== 100}>
-          Save goals
-        </button>
-      </div>
+      <p className="goal-total" aria-live="polite">
+        <Badge kind={total === 100 ? 'paid' : 'late'}>
+          Total {total}%{total === 100 ? '' : ' · needs to be 100%'}
+        </Badge>
+      </p>
     </form>
   );
 }
@@ -84,15 +112,17 @@ function AmountGoalsForm({
   groups,
   salaryCents,
   onSave,
+  onState,
 }: {
   groups: BudgetGroup[];
   salaryCents: Cents;
   onSave: (a: Record<string, Cents>) => void;
+  onState: (s: GoalsState) => void;
 }) {
+  const start = (g: BudgetGroup) =>
+    g.targetCents == null ? '' : centsToDecimalString(g.targetCents);
   const [values, setValues] = useState(() =>
-    Object.fromEntries(
-      groups.map((g) => [g.id, g.targetCents == null ? '' : centsToDecimalString(g.targetCents)]),
-    ),
+    Object.fromEntries(groups.map((g) => [g.id, start(g)])),
   );
   const parsed = Object.fromEntries(
     groups.map((g) => {
@@ -106,21 +136,25 @@ function AmountGoalsForm({
   });
   const total = groups.reduce((s, g) => s + (parsed[g.id] ?? 0), 0);
   const diff = salaryCents - total;
+  const dirty = groups.some((g) => (values[g.id] ?? '') !== start(g));
+  const canSave = invalid.length === 0;
+  useEffect(() => onState({ dirty, canSave }), [dirty, canSave, onState]);
   return (
     <form
+      id={GOALS_FORM_ID}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
         onSave(parsed as Record<string, Cents>);
       }}
     >
-      <div className="goal-inputs">
+      <div className="goal-grid">
         {groups.map((g) => (
-          <label key={g.id} className="goal-input">
-            <span>
-              <span className={`swatch chart-${groupColour(g)}`} aria-hidden="true" /> {g.name}
-            </span>
-            <span className="input-suffix">
-              R
+          <label key={g.id} className="goal-field">
+            <GoalLabel group={g} />
+            <span className="goal-prefixed">
+              <span className="goal-prefix" aria-hidden="true">
+                R
+              </span>
               <input
                 inputMode="decimal"
                 value={values[g.id] ?? ''}
@@ -133,196 +167,315 @@ function AmountGoalsForm({
           </label>
         ))}
       </div>
-      <div className="row-between">
-        <span className="small" aria-live="polite">
-          {invalid.length > 0 ? (
-            <span className="negative">Check the amount for {invalid[0]!.name}</span>
-          ) : (
-            <>
-              Total <Money cents={total} />
-              {salaryCents > 0 &&
-                (diff === 0 ? (
-                  <span className="positive"> · matches your salary</span>
-                ) : diff > 0 ? (
-                  <span className="muted">
-                    {' '}
-                    · <Money cents={diff} /> of your salary not planned
-                  </span>
-                ) : (
-                  <span className="negative">
-                    {' '}
-                    · <Money cents={-diff} /> more than your salary
-                  </span>
-                ))}
-            </>
-          )}
-        </span>
-        <button type="submit" className="btn btn-primary" disabled={invalid.length > 0}>
-          Save goals
-        </button>
-      </div>
+      <p className="goal-total small" aria-live="polite">
+        {invalid.length > 0 ? (
+          <span className="negative">Check the amount for {invalid[0]!.name}</span>
+        ) : (
+          <>
+            Total <Money cents={total} />
+            {salaryCents > 0 &&
+              (diff === 0 ? (
+                <span className="positive"> · matches your salary</span>
+              ) : diff > 0 ? (
+                <span className="muted">
+                  {' '}
+                  · <Money cents={diff} /> of your salary not planned
+                </span>
+              ) : (
+                <span className="negative">
+                  {' '}
+                  · <Money cents={-diff} /> more than your salary
+                </span>
+              ))}
+          </>
+        )}
+      </p>
     </form>
   );
 }
 
-function GoalModeSwitch({ value, onChange }: { value: GoalMode; onChange: (m: GoalMode) => void }) {
-  const options: [GoalMode, string][] = [
-    ['percent', '% of income'],
-    ['amount', 'Rand amounts'],
-  ];
-  return (
-    <div className="segmented" role="group" aria-label="Set goals as">
-      {options.map(([m, label]) => (
-        <button key={m} type="button" aria-pressed={value === m} onClick={() => onChange(m)}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function InlineRename({
+/** A small sheet with one name field (rename a group). */
+function RenameSheet({
+  title,
   value,
   label,
   onSave,
-  onCancel,
+  onClose,
 }: {
+  title: string;
   value: string;
   label: string;
   onSave: (name: string) => void;
-  onCancel: () => void;
+  onClose: () => void;
 }) {
   const [name, setName] = useState(value);
   return (
-    <form
-      className="cat-rename"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave(name);
-      }}
+    <Sheet
+      title={title}
+      onClose={onClose}
+      footer={
+        <button
+          type="submit"
+          form="rename-form"
+          className="btn btn-primary btn-lg btn-block"
+          disabled={!name.trim() || name.trim() === value}
+        >
+          Save
+        </button>
+      }
     >
-      <input value={name} autoFocus aria-label={label} onChange={(e) => setName(e.target.value)} />
-      <button type="submit" className="btn btn-sm btn-primary">
-        Save
-      </button>
-      <button type="button" className="btn btn-sm" onClick={onCancel}>
-        Cancel
-      </button>
-    </form>
+      <form
+        id="rename-form"
+        className="field"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim() && name.trim() !== value) onSave(name);
+        }}
+      >
+        <label htmlFor="rename-input">Name</label>
+        <input
+          id="rename-input"
+          value={name}
+          aria-label={label}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </form>
+    </Sheet>
   );
 }
 
-function CategoryRow({
+/** Tap a category: rename it, move it to another group, or hide it. */
+function CategorySheet({
   cat,
+  groupId,
+  spending,
+  movable,
+  run,
+  onClose,
+}: {
+  cat: Category;
+  groupId: string;
+  spending: BudgetGroup[];
+  movable: boolean;
+  run: Run;
+  onClose: () => void;
+}) {
+  const { store } = useApp();
+  const data = useFinanceData();
+  const [name, setName] = useState(cat.name);
+  const [target, setTarget] = useState(groupId);
+  const count = data?.transactions.filter((t) => t.categoryId === cat.id).length ?? 0;
+  const canMove = cat.kind === 'expense' && movable && spending.length > 0;
+  const renamed = name.trim() !== '' && name.trim() !== cat.name;
+  const moved = canMove && target !== groupId && target !== '';
+  const targetName = spending.find((g) => g.id === target)?.name ?? 'another group';
+
+  const save = () =>
+    void run(
+      async () => {
+        if (renamed) await renameCategory(store, cat.id, name);
+        if (moved) await moveCategory(store, cat.id, target);
+        onClose();
+      },
+      renamed && moved ? 'Saved' : moved ? `${cat.name} moved to ${targetName}` : 'Renamed',
+    );
+
+  return (
+    <Sheet
+      title={cat.name}
+      onClose={onClose}
+      // Don't open the keyboard: most visits are to move or hide, not rename.
+      initialFocus={false}
+      footer={
+        <button
+          type="submit"
+          form="cat-sheet-form"
+          className="btn btn-primary btn-lg btn-block"
+          disabled={!renamed && !moved}
+        >
+          Save
+        </button>
+      }
+    >
+      <p className="cat-sheet-count">
+        {count === 0 ? 'No transactions yet' : `${count} transaction${count === 1 ? '' : 's'}`}
+        {cat.kind === 'income' ? ' · Income' : ''}
+      </p>
+      <form
+        id="cat-sheet-form"
+        className="cat-sheet-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (renamed || moved) save();
+        }}
+      >
+        <div className="field">
+          <label htmlFor="cat-sheet-name">Name</label>
+          <input
+            id="cat-sheet-name"
+            value={name}
+            aria-label={`New name for ${cat.name}`}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        {canMove && (
+          <fieldset className="cat-sheet-groups">
+            <legend>Group</legend>
+            <div role="radiogroup" aria-label={`Group for ${cat.name}`} className="cat-radio-list">
+              {spending.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={target === g.id}
+                  className="cat-radio"
+                  onClick={() => setTarget(g.id)}
+                >
+                  <span className="dot" style={dotStyle(g)} aria-hidden="true" />
+                  <span className="cat-radio-name">{g.name}</span>
+                  {target === g.id && <Icon name="check" size={18} />}
+                </button>
+              ))}
+            </div>
+            <p className="cat-sheet-note">Its transactions move with it.</p>
+          </fieldset>
+        )}
+      </form>
+      <button
+        type="button"
+        className="btn btn-block cat-sheet-hide"
+        aria-label={`Hide ${cat.name}`}
+        onClick={() => {
+          onClose();
+          void run(() => setCategoryArchived(store, cat.id, true), `${cat.name} hidden`);
+        }}
+      >
+        <Icon name="archive" size={18} /> Hide category
+      </button>
+      <p className="cat-sheet-note">
+        Hiding keeps its past transactions; it just isn’t offered any more.
+      </p>
+    </Sheet>
+  );
+}
+
+function CategoryRows({
+  cats,
   groupId,
   spending,
   run,
   movable = true,
 }: {
-  cat: Category;
-  /** The group it's listed under, or "income". */
+  cats: Category[];
+  /** The group they're listed under, "income", or "" (not in a group / business). */
   groupId: string;
   spending: BudgetGroup[];
   run: Run;
   /** Business categories stay with the business: no group picker. */
   movable?: boolean;
 }) {
-  const { store } = useApp();
-  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<Category | null>(null);
   return (
-    <li className="cat-row">
-      {editing ? (
-        <InlineRename
-          value={cat.name}
-          label={`New name for ${cat.name}`}
-          onCancel={() => setEditing(false)}
-          onSave={(name) =>
-            void run(async () => {
-              await renameCategory(store, cat.id, name);
-              setEditing(false);
-            }, 'Renamed')
-          }
+    <>
+      {cats.map((c) => (
+        <ListRow
+          key={c.id}
+          title={c.name}
+          ariaLabel={`Rename ${c.name}`}
+          hasPopup="dialog"
+          onClick={() => setOpen(c)}
         />
-      ) : (
-        <>
-          <button
-            type="button"
-            className="cat-name"
-            onClick={() => setEditing(true)}
-            aria-label={`Rename ${cat.name}`}
-          >
-            {cat.name}
-          </button>
-          <span className="cat-actions">
-            {cat.kind === 'expense' && movable && (
-              <>
-                <label className="visually-hidden" htmlFor={`move-${cat.id}`}>
-                  Group for {cat.name}
-                </label>
-                <select
-                  id={`move-${cat.id}`}
-                  className="select-sm"
-                  value={groupId}
-                  onChange={(e) =>
-                    void run(
-                      () => moveCategory(store, cat.id, e.target.value),
-                      `${cat.name} moved to ${spending.find((g) => g.id === e.target.value)?.name ?? 'another group'}`,
-                    )
-                  }
-                >
-                  {spending.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </>
-            )}
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              aria-label={`Hide ${cat.name}`}
-              onClick={() =>
-                void run(() => setCategoryArchived(store, cat.id, true), `${cat.name} hidden`)
-              }
-            >
-              Hide
-            </button>
-          </span>
-        </>
+      ))}
+      {open && (
+        <CategorySheet
+          key={open.id}
+          cat={open}
+          groupId={groupId}
+          spending={spending}
+          movable={movable}
+          run={run}
+          onClose={() => setOpen(null)}
+        />
       )}
+    </>
+  );
+}
+
+/** The last row of a list: type a name and add it. */
+function InlineAdd({
+  label,
+  placeholder = 'New category',
+  button = 'Add',
+  onAdd,
+  extra,
+}: {
+  label: string;
+  placeholder?: string;
+  button?: string;
+  /** Resolves true when added (the field then clears). */
+  onAdd: (name: string) => Promise<boolean>;
+  extra?: ReactNode;
+}) {
+  const [name, setName] = useState('');
+  return (
+    <li className="list-group-item">
+      <form
+        className="cat-inline-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void (async () => {
+            if (await onAdd(name)) setName('');
+          })();
+        }}
+      >
+        <Icon name="plus" size={18} />
+        <input
+          value={name}
+          placeholder={placeholder}
+          aria-label={label}
+          onChange={(e) => setName(e.target.value)}
+        />
+        {extra}
+        <button type="submit" className="btn btn-sm" disabled={!name.trim()}>
+          {button}
+        </button>
+      </form>
     </li>
   );
 }
 
-function AddCategory({ groupId, label, run }: { groupId: string; label: string; run: Run }) {
-  const { store } = useApp();
-  const [name, setName] = useState('');
+function SectionHead({
+  id,
+  title,
+  count,
+  group,
+  action,
+  hint,
+}: {
+  id: string;
+  title: string;
+  count?: number;
+  group?: BudgetGroup;
+  action?: ReactNode;
+  /** One faint line under the title ("Bills and essentials"). */
+  hint?: string | null;
+}) {
   return (
-    <form
-      className="cat-add"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void run(async () => {
-          await addCategory(store, { name, groupId });
-          setName('');
-        }, `Added to ${label}`);
-      }}
-    >
-      <input
-        value={name}
-        placeholder="New category"
-        aria-label={`New ${label} category`}
-        onChange={(e) => setName(e.target.value)}
-      />
-      <button type="submit" className="btn btn-sm" disabled={!name.trim()}>
-        Add
-      </button>
-    </form>
+    <div className="cat-section-head">
+      <div className="cat-section-text">
+        <h2 id={id} className="cat-section-title">
+          {group && <span className="dot" style={dotStyle(group)} aria-hidden="true" />}
+          {title}
+          {count !== undefined && <span className="cat-count"> · {count}</span>}
+        </h2>
+        {hint && <p className="cat-section-hint">{hint}</p>}
+      </div>
+      {action}
+    </div>
   );
 }
 
-function GroupCard({
+function GroupSection({
   group,
   cats,
   spending,
@@ -334,55 +487,76 @@ function GroupCard({
   run: Run;
 }) {
   const { store } = useApp();
-  const confirm = useConfirm();
+  const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const percentMode = (useFinanceData()?.settings.goalMode ?? 'percent') === 'percent';
   const hint = groupHint(group);
   const canDelete = !BUILT_IN.has(group.id);
+  const headId = `grp-${group.id}`;
+  const actions: SheetAction[] = [
+    {
+      label: 'Rename group',
+      ariaLabel: `Rename group ${group.name}`,
+      icon: 'edit',
+      onSelect: () => setRenaming(true),
+    },
+  ];
+  if (canDelete) {
+    actions.push({
+      label: 'Delete group',
+      ariaLabel: `Delete group ${group.name}`,
+      icon: 'trash',
+      tone: 'danger',
+      hint: 'Move or hide its categories first',
+      confirm: {
+        title: `Delete the ${group.name} group?`,
+        message:
+          percentMode && group.targetPercent > 0
+            ? `Its ${group.targetPercent}% goal moves to what’s left over. Categories must be moved or hidden first.`
+            : 'Categories must be moved or hidden first.',
+        confirmLabel: 'Delete group',
+      },
+      onSelect: async () => {
+        await run(() => deleteGroup(store, group.id), `${group.name} deleted`);
+      },
+    });
+  }
   return (
-    <Card
-      title={`${group.name} · ${cats.length}`}
-      action={
-        <span className="cat-actions">
+    <section className="cat-section" aria-labelledby={headId}>
+      <SectionHead
+        id={headId}
+        title={group.name}
+        count={cats.length}
+        group={group}
+        hint={hint}
+        action={
           <button
             type="button"
-            className="btn btn-sm btn-ghost"
-            aria-label={`Rename group ${group.name}`}
-            onClick={() => setRenaming(true)}
+            className="icon-btn icon-btn-ghost"
+            aria-label={`More actions for the ${group.name} group`}
+            aria-haspopup="dialog"
+            onClick={() => setMenu(true)}
           >
-            Rename
+            <Icon name="dots" />
           </button>
-          {canDelete && (
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              aria-label={`Delete group ${group.name}`}
-              onClick={() =>
-                void (async () => {
-                  const ok = await confirm({
-                    title: `Delete the ${group.name} group?`,
-                    message:
-                      percentMode && group.targetPercent > 0
-                        ? `Its ${group.targetPercent}% goal moves to what’s left over. Categories must be moved or hidden first.`
-                        : 'Categories must be moved or hidden first.',
-                    confirmLabel: 'Delete group',
-                    danger: true,
-                  });
-                  if (ok) await run(() => deleteGroup(store, group.id), `${group.name} deleted`);
-                })()
-              }
-            >
-              Delete
-            </button>
-          )}
-        </span>
-      }
-    >
-      {renaming ? (
-        <InlineRename
+        }
+      />
+      <ul className="list-group">
+        <CategoryRows cats={cats} groupId={group.id} spending={spending} run={run} />
+        <InlineAdd
+          label={`New ${group.name} category`}
+          onAdd={(name) =>
+            run(() => addCategory(store, { name, groupId: group.id }), `Added to ${group.name}`)
+          }
+        />
+      </ul>
+      {menu && <ActionSheet title={group.name} actions={actions} onClose={() => setMenu(false)} />}
+      {renaming && (
+        <RenameSheet
+          title={`Rename ${group.name}`}
           value={group.name}
           label={`New name for the ${group.name} group`}
-          onCancel={() => setRenaming(false)}
+          onClose={() => setRenaming(false)}
           onSave={(name) =>
             void run(async () => {
               await renameGroup(store, group.id, name);
@@ -390,21 +564,13 @@ function GroupCard({
             }, 'Group renamed')
           }
         />
-      ) : (
-        hint && <p className="xs faint">{hint}</p>
       )}
-      <ul className="list cat-list">
-        {cats.map((c) => (
-          <CategoryRow key={c.id} cat={c} groupId={group.id} spending={spending} run={run} />
-        ))}
-      </ul>
-      <AddCategory groupId={group.id} label={group.name} run={run} />
-    </Card>
+    </section>
   );
 }
 
 /** Categories for a business account (like Redline Faith), kept apart from the personal groups. */
-function BusinessCard({
+function BusinessSection({
   name,
   categories,
   run,
@@ -414,7 +580,6 @@ function BusinessCard({
   run: Run;
 }) {
   const { store } = useApp();
-  const [newName, setNewName] = useState('');
   const [kind, setKind] = useState<Category['kind']>('expense');
   const biz = categories
     .filter((c) => c.workspace === 'business' && !c.budgetGroupId)
@@ -423,16 +588,16 @@ function BusinessCard({
   const income = biz.filter((c) => !c.archived && c.kind === 'income');
   const setUp = businessIsSetUp(categories);
   return (
-    <Card title={`${name} (business account)`}>
-      <p className="xs faint">
-        Used for {name}’s own transactions, which have their own view on Home. Money you move into
-        it from your other accounts counts as Business funding in your personal budget.
-      </p>
+    <section className="cat-section cat-business" aria-labelledby="cat-business">
+      <SectionHead id="cat-business" title={`${name} (business account)`} />
       {!setUp && (
-        <div className="btn-row">
+        <div className="card cat-business-setup">
+          <p>
+            Give {name} its own spending and money-in categories, kept out of your personal groups.
+          </p>
           <button
             type="button"
-            className="btn btn-sm btn-primary"
+            className="btn btn-primary btn-block"
             onClick={() =>
               void run(() => setUpBusiness(store, { name }), `${name} categories added`)
             }
@@ -443,95 +608,51 @@ function BusinessCard({
       )}
       {spend.length > 0 && (
         <>
-          <h3 className="small">Spending</h3>
-          <ul className="list cat-list">
-            {spend.map((c) => (
-              <CategoryRow key={c.id} cat={c} groupId="" spending={[]} run={run} movable={false} />
-            ))}
+          <h3 className="cat-sub-title">Spending</h3>
+          <ul className="list-group">
+            <CategoryRows cats={spend} groupId="" spending={[]} run={run} movable={false} />
           </ul>
         </>
       )}
       {income.length > 0 && (
         <>
-          <h3 className="small">Money in</h3>
-          <ul className="list cat-list">
-            {income.map((c) => (
-              <CategoryRow key={c.id} cat={c} groupId="" spending={[]} run={run} movable={false} />
-            ))}
+          <h3 className="cat-sub-title">Money in</h3>
+          <ul className="list-group">
+            <CategoryRows cats={income} groupId="" spending={[]} run={run} movable={false} />
           </ul>
         </>
       )}
       {setUp && (
-        <form
-          className="cat-add"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              await addBusinessCategory(store, { name: newName, kind });
-              setNewName('');
-            }, `Added to ${name}`);
-          }}
-        >
-          <input
-            value={newName}
-            placeholder="New category"
-            aria-label={`New ${name} category`}
-            onChange={(e) => setNewName(e.target.value)}
+        <ul className="list-group cat-business-add">
+          <InlineAdd
+            label={`New ${name} category`}
+            onAdd={(n) =>
+              run(() => addBusinessCategory(store, { name: n, kind }), `Added to ${name}`)
+            }
+            extra={
+              <>
+                <label className="visually-hidden" htmlFor="biz-kind">
+                  Kind
+                </label>
+                <select
+                  id="biz-kind"
+                  className="select-sm cat-kind"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value as Category['kind'])}
+                >
+                  <option value="expense">Spending</option>
+                  <option value="income">Money in</option>
+                </select>
+              </>
+            }
           />
-          <label className="visually-hidden" htmlFor="biz-kind">
-            Kind
-          </label>
-          <select
-            id="biz-kind"
-            className="select-sm"
-            value={kind}
-            onChange={(e) => setKind(e.target.value as Category['kind'])}
-          >
-            <option value="expense">Spending</option>
-            <option value="income">Money in</option>
-          </select>
-          <button type="submit" className="btn btn-sm" disabled={!newName.trim()}>
-            Add
-          </button>
-        </form>
+        </ul>
       )}
-    </Card>
-  );
-}
-
-function AddGroupForm({ run, full }: { run: Run; full: boolean }) {
-  const { store } = useApp();
-  const [name, setName] = useState('');
-  return (
-    <Card title="Add a group">
-      <p className="small muted">
-        For example “Business”, “Car” or “Kids”. New groups start with no goal: give them one above.
+      <p className="cat-section-foot">
+        Used for {name}’s own transactions, which have their own view on Home. Money you move into
+        it from your other accounts counts as Business funding in your personal budget.
       </p>
-      {full ? (
-        <p className="small">You have the maximum of {MAX_BUDGET_GROUPS} groups.</p>
-      ) : (
-        <form
-          className="cat-add"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              await addGroup(store, { name });
-              setName('');
-            }, 'Group added');
-          }}
-        >
-          <input
-            value={name}
-            placeholder="Group name"
-            aria-label="New group name"
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button type="submit" className="btn btn-sm" disabled={!name.trim()}>
-            Add group
-          </button>
-        </form>
-      )}
-    </Card>
+    </section>
   );
 }
 
@@ -539,6 +660,8 @@ export function CategoriesPage() {
   const { store } = useApp();
   const data = useFinanceData();
   const { run, statusNode } = useStatus();
+  const [goals, setGoals] = useState<GoalsState>({ dirty: false, canSave: false });
+  const [resetKey, setResetKey] = useState(0);
   if (!data) return <Loading />;
   const groups = data.budgetGroups;
   const spending = groups.filter((g) => g.kind === 'spending');
@@ -566,14 +689,25 @@ export function CategoriesPage() {
   const suggestions = missingSuggestions(data.categories);
   const goalMode: GoalMode = data.settings.goalMode ?? 'percent';
   const periodWord = data.settings.budgetPeriodMode === 'pay_period' ? 'pay period' : 'month';
+  const full = groups.length >= MAX_BUDGET_GROUPS;
+  const goalsKey =
+    goalMode === 'amount'
+      ? `a-${resetKey}-${groups.map((g) => `${g.id}:${g.targetCents ?? ''}`).join('|')}`
+      : `p-${resetKey}-${groups.map((g) => `${g.id}:${g.targetPercent}`).join('|')}`;
 
   return (
     <>
-      <PageHeader title="Categories" subtitle="Your groups and what goes in each" />
+      <PageHeader title="Budget & categories" subtitle="Goals, groups and what goes in each" />
 
-      <Card title="Group goals">
-        <GoalModeSwitch
+      <Card title="Group goals" className="goals-card">
+        <Segmented
+          label="Set goals as"
+          block
           value={goalMode}
+          options={[
+            { value: 'percent', label: '% of income' },
+            { value: 'amount', label: 'Rand amounts' },
+          ]}
           onChange={(m) =>
             void run(
               () => setGoalMode(store, m),
@@ -581,32 +715,44 @@ export function CategoriesPage() {
             )
           }
         />
+        <p className="goal-hint">
+          {goalMode === 'amount'
+            ? `How much each group should get per ${periodWord}. The last one is what you aim to keep unspent.`
+            : 'How much of your income each group should get. The last one is what you keep unspent.'}
+        </p>
         {goalMode === 'amount' ? (
-          <>
-            <p className="small muted">
-              How much each group should get per {periodWord}. The last one is what you aim to keep
-              unspent.
-            </p>
-            <AmountGoalsForm
-              key={groups.map((g) => `${g.id}:${g.targetCents ?? ''}`).join('|')}
-              groups={groups}
-              salaryCents={data.settings.monthlySalaryCents}
-              onSave={(a) => void run(() => setGroupAmounts(store, a), 'Goals saved')}
-            />
-          </>
+          <AmountGoalsForm
+            key={goalsKey}
+            groups={groups}
+            salaryCents={data.settings.monthlySalaryCents}
+            onState={setGoals}
+            onSave={(a) => void run(() => setGroupAmounts(store, a), 'Goals saved')}
+          />
         ) : (
-          <>
-            <p className="small muted">
-              How much of your income each group should get. The last one is what you keep unspent.
-            </p>
-            <GoalsForm
-              key={groups.map((g) => `${g.id}:${g.targetPercent}`).join('|')}
-              groups={groups}
-              onSave={(t) => void run(() => setGroupTargets(store, t), 'Goals saved')}
-            />
-          </>
+          <GoalsForm
+            key={goalsKey}
+            groups={groups}
+            onState={setGoals}
+            onSave={(t) => void run(() => setGroupTargets(store, t), 'Goals saved')}
+          />
         )}
       </Card>
+
+      {goals.dirty && (
+        <StickyActions label="Unsaved goals">
+          <button
+            type="submit"
+            form={GOALS_FORM_ID}
+            className="btn btn-primary"
+            disabled={!goals.canSave}
+          >
+            Save goals
+          </button>
+          <button type="button" className="btn" onClick={() => setResetKey((k) => k + 1)}>
+            Undo changes
+          </button>
+        </StickyActions>
+      )}
 
       {suggestions.length > 0 && (
         <Alert
@@ -628,68 +774,103 @@ export function CategoriesPage() {
       )}
 
       {spending.map((g) => (
-        <GroupCard key={g.id} group={g} cats={inGroup(g.id)} spending={spending} run={run} />
+        <GroupSection key={g.id} group={g} cats={inGroup(g.id)} spending={spending} run={run} />
       ))}
 
       {ungrouped.length > 0 && (
-        <Card title={`Not in a group · ${ungrouped.length}`}>
-          <p className="xs faint">Spending here isn’t counted in any group. Move it to one.</p>
-          <ul className="list cat-list">
-            {ungrouped.map((c) => (
-              <CategoryRow key={c.id} cat={c} groupId="" spending={spending} run={run} />
-            ))}
+        <section className="cat-section" aria-labelledby="cat-ungrouped">
+          <SectionHead id="cat-ungrouped" title="Not in a group" count={ungrouped.length} />
+          <ul className="list-group">
+            <CategoryRows cats={ungrouped} groupId="" spending={spending} run={run} />
           </ul>
-        </Card>
+          <p className="cat-section-foot">
+            Spending here isn’t counted in any group. Move it to one.
+          </p>
+        </section>
       )}
 
-      <AddGroupForm run={run} full={groups.length >= MAX_BUDGET_GROUPS} />
+      <section className="cat-section" aria-labelledby="cat-add-group">
+        <SectionHead id="cat-add-group" title="Add a group" />
+        {full ? (
+          <p className="cat-section-foot">You have the maximum of {MAX_BUDGET_GROUPS} groups.</p>
+        ) : (
+          <>
+            <ul className="list-group">
+              <InlineAdd
+                label="New group name"
+                placeholder="Group name"
+                button="Add group"
+                onAdd={(name) => run(() => addGroup(store, { name }), 'Group added')}
+              />
+            </ul>
+            <p className="cat-section-foot">
+              For example “Business”, “Car” or “Kids”. New groups start with no goal: give them one
+              above.
+            </p>
+          </>
+        )}
+      </section>
 
       {data.accounts
         .filter((a) => a.active && a.workspace === 'business')
         .slice(0, 1)
         .map((a) => (
-          <BusinessCard key={a.id} name={a.name} categories={data.categories} run={run} />
+          <BusinessSection key={a.id} name={a.name} categories={data.categories} run={run} />
         ))}
 
-      <Card title={`Income · ${income.length}`}>
-        <ul className="list cat-list">
-          {income.map((c) => (
-            <CategoryRow key={c.id} cat={c} groupId="income" spending={spending} run={run} />
-          ))}
+      <section className="cat-section" aria-labelledby="cat-income">
+        <SectionHead id="cat-income" title="Income" count={income.length} />
+        <ul className="list-group">
+          <CategoryRows cats={income} groupId="income" spending={spending} run={run} />
+          <InlineAdd
+            label="New Income category"
+            onAdd={(name) =>
+              run(() => addCategory(store, { name, groupId: 'income' }), 'Added to Income')
+            }
+          />
         </ul>
         {incomeInGroups.length > 0 && (
-          <p className="xs faint">
+          <p className="cat-section-foot">
             {incomeInGroups.map((c) => c.name).join(', ')}: money coming back into a group, so it
             reduces that group instead of counting as income.
           </p>
         )}
-        <AddCategory groupId="income" label="Income" run={run} />
-      </Card>
+      </section>
 
       {hidden.length > 0 && (
-        <details className="card hidden-cats">
+        <details className="cat-hidden">
           <summary>Hidden categories ({hidden.length})</summary>
-          <ul className="list">
+          <ul className="list-group">
             {hidden.map((c) => (
-              <li key={c.id}>
-                <span>{c.name}</span>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() =>
-                    void run(() => setCategoryArchived(store, c.id, false), `${c.name} shown again`)
-                  }
-                >
-                  Show
-                </button>
+              <li key={c.id} className="list-group-item">
+                <div className="list-row">
+                  <span className="list-row-main">
+                    <span className="list-row-title">{c.name}</span>
+                  </span>
+                  <span className="list-row-trail">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-label={`Show ${c.name}`}
+                      onClick={() =>
+                        void run(
+                          () => setCategoryArchived(store, c.id, false),
+                          `${c.name} shown again`,
+                        )
+                      }
+                    >
+                      Show
+                    </button>
+                  </span>
+                </div>
               </li>
             ))}
           </ul>
         </details>
       )}
-      <p className="xs faint">
-        Tap a name to rename it. Hiding a category keeps its past transactions; it just isn’t
-        offered any more. Transactions move with a category when you change its group.
+      <p className="cat-page-foot">
+        Tap a category to rename it, move it to another group or hide it. Hiding keeps its past
+        transactions; transactions move with a category when you change its group.
       </p>
       {statusNode}
     </>

@@ -1,6 +1,7 @@
 import { useSync } from '@/app/SyncContext';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { useFocusMode } from '@/app/FocusMode';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { useApp, useFinanceData } from '@/app/AppContext';
@@ -18,6 +19,7 @@ import {
   ACCOUNT_TYPE_LABELS,
   WORKSPACE_LABELS,
   type Account,
+  type BudgetGroup,
   type Category,
 } from '@/domain/models';
 import type { ImportBatch } from '@/domain/models';
@@ -37,7 +39,6 @@ import {
   Card,
   DateText,
   Empty,
-  Field,
   Loading,
   Money,
   readFileBytes,
@@ -47,8 +48,12 @@ import {
 import { PageHeader } from '@/components/PageHeader';
 import { Icon } from '@/components/icons';
 import { Ring } from '@/components/charts';
-import { CategoryOptions } from '../shared';
+import { StickyActions } from '@/components/StickyActions';
+import { Sheet } from '@/components/Sheet';
+import { ListGroup, ListRow } from '@/components/ListRow';
+import { CategoryPicker } from '../categories/CategoryPicker';
 import type { CategorySource } from '@/domain/imports';
+import './imports.css';
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -59,7 +64,7 @@ const CATEGORY_SOURCE_TEXT: Record<Exclude<CategorySource, 'you'>, string> = {
   bank: 'From your bank',
 };
 
-type RowFilter = 'all' | 'selected' | 'skipped' | 'problems';
+type RowFilter = 'all' | 'selected' | 'skipped' | 'problems' | 'uncategorised';
 const PAGE = 200;
 
 type Step = 'account' | 'file' | 'columns' | 'review' | 'done';
@@ -93,9 +98,10 @@ function ColumnSelect({
   prepared: PreparedImport;
   onChange: (v: number | null) => void;
 }) {
-  const count = Math.max(...prepared.parsed.rows.map((r) => r.length));
+  const count = Math.max(0, ...prepared.parsed.rows.map((r) => r.length));
   return (
-    <Field label={label} htmlFor={id}>
+    <li className="map-row">
+      <label htmlFor={id}>{label}</label>
       <select
         id={id}
         value={value ?? ''}
@@ -112,22 +118,22 @@ function ColumnSelect({
           </option>
         ))}
       </select>
-    </Field>
+    </li>
   );
 }
 
 function statusBadge(r: StagedRow) {
   switch (r.status) {
     case 'invalid':
-      return <Badge kind="negative">Can’t import</Badge>;
+      return <Badge kind="late">Can’t import</Badge>;
     case 'duplicate':
-      return <Badge kind="warning">Already imported</Badge>;
+      return <Badge kind="neutral">Already imported</Badge>;
     case 'possible_duplicate':
-      return <Badge kind="warning">Possible duplicate</Badge>;
+      return <Badge kind="due">Possible duplicate</Badge>;
     case 'posts_pending':
-      return <Badge kind="actual">Now posted</Badge>;
+      return <Badge kind="info">Now posted</Badge>;
     default:
-      return <Badge kind="actual">New</Badge>;
+      return <Badge kind="positive">New</Badge>;
   }
 }
 
@@ -173,16 +179,6 @@ function StepHeading({ children, focus }: { children: ReactNode; focus: boolean 
     <h2 ref={ref} tabIndex={-1} className="step-heading">
       {children}
     </h2>
-  );
-}
-
-/** One primary action per step, pinned above the tab bar on phones. */
-function StepActions({ children, note }: { children: ReactNode; note?: ReactNode }) {
-  return (
-    <div className="step-actions">
-      {note && <div className="step-actions-note">{note}</div>}
-      <div className="step-actions-buttons">{children}</div>
-    </div>
   );
 }
 
@@ -237,10 +233,15 @@ function AccountStep({
           </label>
         ))}
       </fieldset>
-      <p className="small muted">
-        Not listed? <Link to="/accounts">Add the account</Link> first, then come back.
-      </p>
-      <StepActions>
+      <ListGroup label="Other account" footer="Not listed? Add the account first, then come back.">
+        <ListRow
+          to="/accounts"
+          state={{ fromLabel: 'Import' }}
+          icon="accounts"
+          title="Add an account"
+        />
+      </ListGroup>
+      <StickyActions>
         <button
           type="button"
           className="btn btn-primary btn-lg btn-block"
@@ -249,7 +250,7 @@ function AccountStep({
         >
           Continue
         </button>
-      </StepActions>
+      </StickyActions>
     </section>
   );
 }
@@ -363,37 +364,81 @@ function MappingEditor({
 }) {
   const m = prepared.staging.mapping;
   const set = (patch: Partial<ColumnMapping>) => onChange({ ...m, ...patch });
-  const preview = prepared.parsed.rows.slice(0, 6);
+  const fileRows = prepared.parsed.rows;
+  const count = Math.max(0, ...fileRows.map((r) => r.length));
+  const start = m.hasHeader ? 1 : 0;
+  const preview = fileRows.slice(start, start + 3);
+  const amounts: [string, number | null | undefined][] =
+    m.amountMode === 'signed'
+      ? [['Amount', m.amountColumn]]
+      : [
+          ['Money out', m.debitColumn],
+          ['Money in', m.creditColumn],
+        ];
+  const used: [string, number | null | undefined][] = [
+    ['Date', m.dateColumn],
+    ['Description', m.descriptionColumn],
+    ['Extra description', m.extraDescriptionColumn],
+    ...amounts,
+    ['Fees', m.feeColumn],
+    ['Reference', m.referenceColumn],
+    ['Balance', m.balanceColumn],
+  ];
+  const fieldsFor = (j: number) =>
+    used
+      .filter(([, c]) => c === j)
+      .map(([name]) => name)
+      .join(', ');
+  const headerName = (j: number) =>
+    (m.hasHeader ? fileRows[0]?.[j]?.trim() : '') || `Column ${j + 1}`;
   return (
     <div className="mapping-editor">
-      <div className="table-wrap">
-        <table className="data-table" aria-label="File preview">
-          <tbody>
-            {preview.map((row, i) => (
-              <tr key={i}>
-                <th scope="row" className="faint">
-                  {i + 1}
-                </th>
-                {row.map((c, j) => (
-                  <td key={j} className={i === 0 && m.hasHeader ? 'muted' : undefined}>
-                    {c}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="form">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={m.hasHeader}
-            onChange={(e) => set({ hasHeader: e.target.checked })}
-          />
-          The first row contains column names
-        </label>
-        <div className="form-row">
+      <section className="map-preview" aria-labelledby="map-preview-title">
+        <h3 id="map-preview-title" className="map-heading">
+          First rows of the file
+        </h3>
+        <ol className="preview-cards" aria-label="File preview">
+          {preview.map((row, i) => (
+            <li key={i} className="preview-card">
+              <span className="preview-card-line">Line {start + i + 1}</span>
+              <dl>
+                {Array.from({ length: count }, (_, j) => {
+                  const field = fieldsFor(j);
+                  const name = headerName(j);
+                  // "Description → Description" says nothing; only name the field when it differs.
+                  const sameName =
+                    field !== '' &&
+                    (name.toLowerCase().startsWith(field.toLowerCase()) ||
+                      field.toLowerCase().startsWith(name.toLowerCase()));
+                  return (
+                    <div key={j} data-used={field !== ''}>
+                      <dt>
+                        <span className="preview-col">{name}</span>
+                        {field && !sameName && <span className="preview-field">{field}</span>}
+                      </dt>
+                      <dd>{row[j]?.trim() || <span className="faint">Empty</span>}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <div className="map-group">
+        <h3 className="map-heading">Required</h3>
+        <ul className="map-list">
+          <li className="map-check">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={m.hasHeader}
+                onChange={(e) => set({ hasHeader: e.target.checked })}
+              />
+              The first row contains column names
+            </label>
+          </li>
           <ColumnSelect
             id="map-date"
             label="Date"
@@ -401,7 +446,8 @@ function MappingEditor({
             prepared={prepared}
             onChange={(v) => v !== null && set({ dateColumn: v })}
           />
-          <Field label="Date format" htmlFor="map-datefmt">
+          <li className="map-row">
+            <label htmlFor="map-datefmt">Date format</label>
             <select
               id="map-datefmt"
               value={m.dateFormat}
@@ -413,7 +459,7 @@ function MappingEditor({
                 </option>
               ))}
             </select>
-          </Field>
+          </li>
           <ColumnSelect
             id="map-desc"
             label="Description"
@@ -421,17 +467,8 @@ function MappingEditor({
             prepared={prepared}
             onChange={(v) => v !== null && set({ descriptionColumn: v })}
           />
-          <ColumnSelect
-            id="map-desc2"
-            label="Extra description (optional)"
-            value={m.extraDescriptionColumn}
-            optional
-            prepared={prepared}
-            onChange={(v) => set({ extraDescriptionColumn: v })}
-          />
-        </div>
-        <div className="form-row">
-          <Field label="Amounts are in" htmlFor="map-amode">
+          <li className="map-row">
+            <label htmlFor="map-amode">Amounts are in</label>
             <select
               id="map-amode"
               value={m.amountMode}
@@ -450,7 +487,7 @@ function MappingEditor({
               <option value="signed">One column (negative = money out)</option>
               <option value="debit_credit">Separate debit and credit columns</option>
             </select>
-          </Field>
+          </li>
           {m.amountMode === 'signed' ? (
             <ColumnSelect
               id="map-amount"
@@ -479,8 +516,30 @@ function MappingEditor({
               />
             </>
           )}
-        </div>
-        <div className="form-row">
+          <li className="map-check">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={m.invertSign}
+                onChange={(e) => set({ invertSign: e.target.checked })}
+              />
+              Flip signs (use if money out shows as positive, e.g. some credit-card exports)
+            </label>
+          </li>
+        </ul>
+      </div>
+
+      <div className="map-group">
+        <h3 className="map-heading">Optional</h3>
+        <ul className="map-list">
+          <ColumnSelect
+            id="map-desc2"
+            label="Extra description (optional)"
+            value={m.extraDescriptionColumn}
+            optional
+            prepared={prepared}
+            onChange={(v) => set({ extraDescriptionColumn: v })}
+          />
           <ColumnSelect
             id="map-fee"
             label="Bank fees (optional)"
@@ -489,8 +548,6 @@ function MappingEditor({
             prepared={prepared}
             onChange={(v) => set({ feeColumn: v })}
           />
-        </div>
-        <div className="form-row">
           <ColumnSelect
             id="map-ref"
             label="Bank reference / ID (optional)"
@@ -507,15 +564,7 @@ function MappingEditor({
             prepared={prepared}
             onChange={(v) => set({ balanceColumn: v })}
           />
-        </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={m.invertSign}
-            onChange={(e) => set({ invertSign: e.target.checked })}
-          />
-          Flip signs (use if money out shows as positive, e.g. some credit-card exports)
-        </label>
+        </ul>
       </div>
     </div>
   );
@@ -691,7 +740,7 @@ function ColumnsStep({
         )}
       </Card>
 
-      <StepActions>
+      <StickyActions>
         <button
           type="button"
           className="btn btn-primary btn-lg btn-block"
@@ -700,7 +749,7 @@ function ColumnsStep({
         >
           Looks right
         </button>
-      </StepActions>
+      </StickyActions>
     </section>
   );
 }
@@ -711,6 +760,7 @@ function ReviewStep({
   prepared,
   accounts,
   categories,
+  groups,
   rows,
   setRows,
   onImported,
@@ -719,6 +769,7 @@ function ReviewStep({
   prepared: PreparedImport;
   accounts: readonly Account[];
   categories: readonly Category[];
+  groups: readonly BudgetGroup[];
   rows: StagedRow[];
   setRows: (r: StagedRow[]) => void;
   onImported: (res: CommitResult) => void;
@@ -726,6 +777,8 @@ function ReviewStep({
 }) {
   const { store } = useApp();
   const [filter, setFilter] = useState<RowFilter>('all');
+  /** The row whose category picker is open. */
+  const [picking, setPicking] = useState<number | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const [saveMapping, setSaveMapping] = useState(true);
   const [useClosing, setUseClosing] = useState(false);
@@ -742,11 +795,14 @@ function ReviewStep({
 
   const isProblem = (r: StagedRow) =>
     r.status !== 'new' || r.identicalLines.length > 0 || Boolean(r.transferSuggestion);
-  const counts = {
+  const isUncategorised = (r: StagedRow) =>
+    r.include && r.status !== 'invalid' && !r.transferAccountId && !r.categoryId;
+  const counts: Record<RowFilter, number> = {
     all: rows.length,
     selected: rows.filter((r) => r.include).length,
     skipped: rows.filter((r) => !r.include).length,
     problems: rows.filter(isProblem).length,
+    uncategorised: rows.filter(isUncategorised).length,
   };
   const shown = rows.filter((r) =>
     filter === 'all'
@@ -755,8 +811,13 @@ function ReviewStep({
         ? r.include
         : filter === 'skipped'
           ? !r.include
-          : isProblem(r),
+          : filter === 'uncategorised'
+            ? isUncategorised(r)
+            : isProblem(r),
   );
+  const categoryName = (id: string | null | undefined) =>
+    id ? (categories.find((c) => c.id === id)?.name ?? 'Unknown') : null;
+  const pickingRow = picking === null ? undefined : rows.find((r) => r.index === picking);
   const setTransfer = (index: number, accountId: string | null) =>
     setRows(rows.map((r) => (r.index === index ? { ...r, transferAccountId: accountId } : r)));
   const setCategory = (index: number, categoryId: string | null) =>
@@ -872,13 +933,16 @@ function ReviewStep({
             ['all', 'All'],
             ['selected', 'Importing'],
             ['problems', 'Needs a look'],
+            ['uncategorised', 'Uncategorised'],
             ['skipped', 'Skipped'],
           ] as const
-        ).map(([k, label]) => (
-          <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-            {label} <span className="chip-count">{counts[k]}</span>
-          </button>
-        ))}
+        )
+          .filter(([k]) => k === 'all' || k === filter || counts[k] > 0)
+          .map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {label} <span className="chip-count">{counts[k]}</span>
+            </button>
+          ))}
       </div>
 
       {shown.length === 0 ? (
@@ -888,7 +952,12 @@ function ReviewStep({
       ) : (
         <ul className="review-list" aria-label="Rows to import">
           {shown.slice(0, limit).map((r) => (
-            <li key={r.index} data-included={r.include} data-invalid={r.status === 'invalid'}>
+            <li
+              key={r.index}
+              data-included={r.include}
+              data-invalid={r.status === 'invalid'}
+              data-status={r.status}
+            >
               <label className="review-check">
                 <input
                   type="checkbox"
@@ -908,8 +977,8 @@ function ReviewStep({
                 <div className="meta">
                   {r.date && <DateText date={r.date} />}
                   {statusBadge(r)}
-                  {r.splitFee && <Badge>Bank fee</Badge>}
-                  {r.pending && r.status !== 'invalid' && <Badge kind="forecast">Pending</Badge>}
+                  {r.splitFee && <Badge kind="neutral">Bank fee</Badge>}
+                  {r.pending && r.status !== 'invalid' && <Badge kind="pending">Pending</Badge>}
                   {r.transferSuggestion?.strength === 'wording' && !r.transferAccountId && (
                     <Badge kind="warning">Possible transfer</Badge>
                   )}
@@ -918,22 +987,19 @@ function ReviewStep({
                 </div>
                 {r.status !== 'invalid' && r.include && !r.transferAccountId && (
                   <div className="review-category">
-                    <label className="visually-hidden" htmlFor={`cat-${r.index}`}>
-                      Category for line {r.line}
-                    </label>
-                    <select
-                      id={`cat-${r.index}`}
-                      value={r.categoryId ?? ''}
+                    <button
+                      type="button"
+                      className="cat-pill"
                       data-empty={!r.categoryId}
-                      onChange={(e) => setCategory(r.index, e.target.value || null)}
+                      aria-haspopup="dialog"
+                      aria-label={`Category for line ${r.line}: ${categoryName(r.categoryId) ?? 'Uncategorised'}`}
+                      onClick={() => setPicking(r.index)}
                     >
-                      <option value="">Uncategorised</option>
-                      <CategoryOptions
-                        categories={categories}
-                        workspace={prepared.account.workspace}
-                        kind={(r.amountCents ?? 0) > 0 ? 'income' : 'expense'}
-                      />
-                    </select>
+                      <span className="cat-pill-name">
+                        {categoryName(r.categoryId) ?? 'Uncategorised'}
+                      </span>
+                      <Icon name="chevron-down" size={14} />
+                    </button>
                     {r.categoryId && r.categorySource && r.categorySource !== 'you' && (
                       <span className="review-category-source">
                         {CATEGORY_SOURCE_TEXT[r.categorySource]}
@@ -1035,6 +1101,19 @@ function ReviewStep({
           ))}
         </ul>
       )}
+      {pickingRow && (
+        <CategoryPicker
+          title={`Category for line ${pickingRow.line}`}
+          categories={categories}
+          groups={groups}
+          kind={(pickingRow.amountCents ?? 0) > 0 ? 'income' : 'expense'}
+          workspace={prepared.account.workspace}
+          value={pickingRow.categoryId ?? null}
+          noneLabel="Uncategorised"
+          onSelect={(id) => setCategory(pickingRow.index, id)}
+          onClose={() => setPicking(null)}
+        />
+      )}
       {shown.length > limit && (
         <button type="button" className="btn btn-block" onClick={() => setLimit((l) => l + PAGE)}>
           Show more ({shown.length - limit} remaining)
@@ -1087,12 +1166,12 @@ function ReviewStep({
       </Card>
       {error && <Alert tone="negative">{error}</Alert>}
 
-      <StepActions
+      <StickyActions
         note={
-          <>
+          <span>
             In <Money cents={summary.selectedInCents} className="positive" /> · Out{' '}
             <Money cents={-summary.selectedOutCents} className="negative" />
-          </>
+          </span>
         }
       >
         <button
@@ -1105,7 +1184,7 @@ function ReviewStep({
             ? 'Importing…'
             : `Import ${summary.selected} transaction${summary.selected === 1 ? '' : 's'}`}
         </button>
-      </StepActions>
+      </StickyActions>
     </section>
   );
 }
@@ -1191,41 +1270,64 @@ function DoneStep({
 
 /* ------------------------------------------------------------------ History */
 
-function HistoryCard() {
+/** "Past imports": one row that opens the import history (with Undo) in a sheet. */
+function PastImports() {
   const { db, store } = useApp();
   const { run, statusNode } = useStatus();
   const confirm = useConfirm();
+  const [open, setOpen] = useState(false);
   const batches = useLiveQuery(() => db.importBatches.orderBy('id').toArray(), [db]);
   const accounts = useLiveQuery(() => db.accounts.toArray(), [db]);
   if (!batches || !accounts) return null;
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const sorted = [...batches].sort((a, b) => (a.importedAt < b.importedAt ? 1 : -1));
+  const latest = sorted[0];
   return (
-    <Card title="Import history">
-      {sorted.length === 0 ? (
-        <p className="small muted">No imports yet.</p>
-      ) : (
-        <ul className="list">
-          {sorted.map((b) => (
-            <li key={b.id} className="with-actions">
-              <div className="primary">
-                <div className="title">{b.fileName ?? 'Statement'}</div>
-                <div className="meta">
-                  <span>{names.get(b.accountId) ?? 'Unknown account'}</span>
-                  <span>Imported {formatDisplayDate(b.importedAt.slice(0, 10))}</span>
-                  {b.dateFrom && b.dateTo && (
-                    <span>
-                      <DateText date={b.dateFrom} /> – <DateText date={b.dateTo} />
-                    </span>
-                  )}
-                  <span>{b.transactionCount} added</span>
-                  {b.skippedCount ? <span>{b.skippedCount} skipped</span> : null}
-                  {b.errorCount ? <span>{b.errorCount} unreadable</span> : null}
-                  {b.status === 'undone' && <Badge kind="warning">Undone</Badge>}
+    <>
+      <ListGroup label="Past imports">
+        {sorted.length === 0 ? (
+          <ListRow title="Past imports" subtitle="No imports yet." chevron={false} />
+        ) : (
+          <ListRow
+            onClick={() => setOpen(true)}
+            hasPopup="dialog"
+            icon="file"
+            title="Past imports"
+            subtitle={
+              latest
+                ? `Last: ${latest.fileName ?? 'Statement'} · ${formatDisplayDate(latest.importedAt.slice(0, 10))}`
+                : undefined
+            }
+            trailing={<span className="faint">{sorted.length}</span>}
+          />
+        )}
+      </ListGroup>
+      {open && (
+        <Sheet title="Import history" onClose={() => setOpen(false)}>
+          <ul className="history-list">
+            {sorted.map((b) => (
+              <li key={b.id} data-status={b.status}>
+                <div className="history-main">
+                  <div className="history-title">
+                    <span className="history-file">{b.fileName ?? 'Statement'}</span>
+                    {b.status === 'undone' && <Badge kind="neutral">Undone</Badge>}
+                  </div>
+                  <div className="history-meta">
+                    <span>{names.get(b.accountId) ?? 'Unknown account'}</span>
+                    <span>Imported {formatDisplayDate(b.importedAt.slice(0, 10))}</span>
+                    {b.dateFrom && b.dateTo && (
+                      <span>
+                        <DateText date={b.dateFrom} /> – <DateText date={b.dateTo} />
+                      </span>
+                    )}
+                  </div>
+                  <div className="history-meta">
+                    <span>{b.transactionCount} added</span>
+                    {b.skippedCount ? <span>{b.skippedCount} skipped</span> : null}
+                    {b.errorCount ? <span>{b.errorCount} unreadable</span> : null}
+                  </div>
                 </div>
-              </div>
-              {b.status === 'committed' && (
-                <div className="btn-row">
+                {b.status === 'committed' && (
                   <button
                     type="button"
                     className="btn btn-sm btn-danger"
@@ -1254,14 +1356,14 @@ function HistoryCard() {
                   >
                     Undo import
                   </button>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+          {statusNode}
+        </Sheet>
       )}
-      {statusNode}
-    </Card>
+    </>
   );
 }
 
@@ -1282,6 +1384,9 @@ export function ImportPage() {
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const sync = useSync();
   const importCount = useLiveQuery(() => db.importBatches.count(), [db]);
+  const confirm = useConfirm();
+  // Steps 2–4 hide the tab bar, so a stray tap can't abandon the import halfway.
+  useFocusMode(step === 'file' || step === 'columns' || step === 'review');
 
   const activeAccounts = useMemo(
     () =>
@@ -1364,15 +1469,36 @@ export function ImportPage() {
   };
   const back = previous[step];
 
+  /** Cancel the flow; once a file has been read, confirm first so the work isn't lost by accident. */
+  async function cancel() {
+    if (prepared) {
+      const ok = await confirm({
+        title: 'Stop this import?',
+        message: (
+          <p>Nothing has been imported yet. You’ll start again from choosing the account.</p>
+        ),
+        confirmLabel: 'Stop import',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    startOver();
+  }
+
   return (
     <>
       <PageHeader
         title="Import statement"
         subtitle={step === 'account' ? 'Bring in transactions from a CSV or Excel file' : undefined}
         back={back ? { onClick: () => goTo(back), label: 'Back' } : undefined}
-        actions={
+        trailing={
           step !== 'account' && step !== 'done' ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={startOver}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm import-cancel"
+              onClick={() => void cancel()}
+            >
+              <Icon name="close" size={16} />
               Cancel
             </button>
           ) : undefined
@@ -1421,6 +1547,7 @@ export function ImportPage() {
             prepared={prepared}
             accounts={data.accounts}
             categories={data.categories}
+            groups={data.budgetGroups}
             rows={rows}
             setRows={setRows}
             onImported={(res) => {
@@ -1441,7 +1568,7 @@ export function ImportPage() {
           />
         )}
 
-        {(step === 'account' || step === 'done') && <HistoryCard />}
+        {(step === 'account' || step === 'done') && <PastImports />}
       </div>
     </>
   );

@@ -1,5 +1,5 @@
 import Dexie from 'dexie';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '@/app/App';
 import { FinanceDb } from '@/data/local-db/db';
@@ -20,13 +20,15 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  cleanup();
+  await new Promise((r) => setTimeout(r, 100));
   db.close();
   await Dexie.delete(db.name);
 });
 
 it('previews the budget period and switches to payday-to-payday', async () => {
   const user = userEvent.setup({ delay: null });
-  render(<App db={db} store={store} initialPath="/settings" />);
+  render(<App db={db} store={store} initialPath="/settings?section=pay" />);
   const payday = await screen.findByLabelText('Payday (day of month)');
   await user.clear(payday);
   await user.type(payday, '25');
@@ -54,7 +56,7 @@ it('hides the early-payday date until asked, warns when it moves the period, and
     budgetPeriodMode: 'pay_period',
     nextPaydayOverride: todayInAppZone(),
   });
-  render(<App db={db} store={store} initialPath="/settings" />);
+  render(<App db={db} store={store} initialPath="/settings?section=pay" />);
   const date = await screen.findByLabelText('Salary paid early on');
   expect(date).toBeInTheDocument();
   const day = Number(todayInAppZone().slice(8, 10));
@@ -73,4 +75,29 @@ it('hides the early-payday date until asked, warns when it moves the period, and
   expect(
     screen.getByRole('button', { name: 'Salary coming early this month?' }),
   ).toBeInTheDocument();
+});
+
+it('lists the sections on the index, opens one, and goes back', async () => {
+  const user = userEvent.setup({ delay: null });
+  render(<App db={db} store={store} initialPath="/settings" />);
+  await user.click(await screen.findByRole('link', { name: /Backup & restore/ }));
+  expect(await screen.findByRole('heading', { name: 'Backup & restore' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Download backup file' })).toBeInTheDocument();
+  expect(screen.getByText('Restore from file…')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  expect(
+    await screen.findByRole('link', { name: /Salary, payday and budget period/ }),
+  ).toBeVisible();
+  expect(screen.getByRole('link', { name: /Sync & sign-in/ })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Demo data and deleting data/ })).toBeInTheDocument();
+});
+
+it('deep-links to the data section with demo data and the danger zone', async () => {
+  render(<App db={db} store={store} initialPath="/settings?section=data" />);
+  expect(await screen.findByRole('heading', { name: 'Data & demo' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Load demo data' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Delete all data…' })).toBeInTheDocument();
+  // Deep-linked, so Back is a link to the index.
+  expect(document.querySelector('a.back-link')).toHaveAttribute('href', '/settings');
 });

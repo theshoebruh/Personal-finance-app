@@ -106,7 +106,7 @@ function Conflicts({ sync }: { sync: SyncContextValue }) {
         {items.map((c) => {
           const fields = changedFields(c);
           return (
-            <li key={c.key} className="with-actions">
+            <li key={c.key} className="sync-conflict">
               <div className="primary">
                 <div className="title">
                   {TABLE_LABELS[c.table] ?? c.table}: {summary(c.remote ?? c.local)}
@@ -121,7 +121,7 @@ function Conflicts({ sync }: { sync: SyncContextValue }) {
                   ))}
                 </div>
               </div>
-              <div className="btn-row">
+              <div className="btn-row sync-conflict-actions">
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -196,37 +196,77 @@ export function SyncCard() {
   if (!sync) return null;
   const s = sync.status;
 
+  async function signOut() {
+    if (!sync) return;
+    const pending = sync.status.pending + sync.status.failed;
+    const ok = await confirm({
+      title: 'Sign out?',
+      message: (
+        <>
+          {pending > 0 && (
+            <p>
+              <strong>
+                {pending} change{pending === 1 ? ' hasn’t' : 's haven’t'} synced yet.
+              </strong>{' '}
+              The app will try to send {pending === 1 ? 'it' : 'them'} first.
+              {removeLocal && ' Anything that still can’t be sent will be lost.'}
+            </p>
+          )}
+          <p>
+            {removeLocal
+              ? 'Your data stays in your account but is removed from this device.'
+              : 'Your data stays on this device until someone signs in again.'}
+          </p>
+        </>
+      ),
+      confirmLabel: 'Sign out',
+      danger: pending > 0 && removeLocal,
+    });
+    if (ok) await run(() => sync.signOut({ removeLocalData: removeLocal }));
+  }
+
   return (
     <Card
+      className="sync-card"
       title="Sync and account"
       action={
-        <Badge kind={s.state === 'idle' && !s.conflicts ? 'actual' : 'warning'}>
+        <Badge
+          kind={s.state === 'idle' && !s.conflicts ? 'paid' : s.state === 'error' ? 'late' : 'due'}
+        >
           {statusText(s)}
         </Badge>
       }
     >
       <div className="stack">
-        <p className="small">
-          Signed in as <strong>{sync.email}</strong>. Changes save on this device first and sync to
-          your account, so they appear on your other devices. You can keep working offline.
-        </p>
+        <dl className="sync-facts">
+          <div>
+            <dt>Signed in as</dt>
+            <dd>
+              <strong>{sync.email}</strong>
+            </dd>
+          </div>
+          <div>
+            <dt>Last synced</dt>
+            <dd>
+              {s.lastSyncedAt ? new Date(s.lastSyncedAt).toLocaleString('en-ZA') : 'Not synced yet'}
+              {s.pending > 0 &&
+                ` · ${s.pending} change${s.pending === 1 ? '' : 's'} waiting to send`}
+            </dd>
+          </div>
+        </dl>
         <p className="small muted">
-          {s.lastSyncedAt
-            ? `Last synced ${new Date(s.lastSyncedAt).toLocaleString('en-ZA')}.`
-            : 'Not synced yet.'}{' '}
-          {s.pending > 0 && `${s.pending} change${s.pending === 1 ? '' : 's'} waiting to send.`}
+          Changes save on this device first and sync to your account, so they appear on your other
+          devices. You can keep working offline.
         </p>
         {s.error && <Alert tone={s.state === 'offline' ? 'info' : 'negative'}>{s.error}</Alert>}
-        <div className="btn-row">
-          <button
-            type="button"
-            className="btn"
-            disabled={s.state === 'syncing'}
-            onClick={() => void run(() => sync.engine.syncNow(), 'Synced')}
-          >
-            Sync now
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn btn-block"
+          disabled={s.state === 'syncing'}
+          onClick={() => void run(() => sync.engine.syncNow(), 'Synced')}
+        >
+          Sync now
+        </button>
 
         {sync.localOnlyRecordCount > 0 && (
           <Alert
@@ -271,7 +311,7 @@ export function SyncCard() {
         <FailedChanges sync={sync} />
         <Conflicts sync={sync} />
 
-        <div className="stack">
+        <div className="sync-signout">
           <label className="check small">
             <input
               type="checkbox"
@@ -280,41 +320,9 @@ export function SyncCard() {
             />
             Remove this device’s copy of my data when I sign out
           </label>
-          <div className="btn-row">
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={async () => {
-                const pending = sync.status.pending + sync.status.failed;
-                const ok = await confirm({
-                  title: 'Sign out?',
-                  message: (
-                    <>
-                      {pending > 0 && (
-                        <p>
-                          <strong>
-                            {pending} change{pending === 1 ? ' hasn’t' : 's haven’t'} synced yet.
-                          </strong>{' '}
-                          The app will try to send {pending === 1 ? 'it' : 'them'} first.
-                          {removeLocal && ' Anything that still can’t be sent will be lost.'}
-                        </p>
-                      )}
-                      <p>
-                        {removeLocal
-                          ? 'Your data stays in your account but is removed from this device.'
-                          : 'Your data stays on this device until someone signs in again.'}
-                      </p>
-                    </>
-                  ),
-                  confirmLabel: 'Sign out',
-                  danger: pending > 0 && removeLocal,
-                });
-                if (ok) await run(() => sync.signOut({ removeLocalData: removeLocal }));
-              }}
-            >
-              Sign out
-            </button>
-          </div>
+          <button type="button" className="btn btn-danger btn-block" onClick={() => void signOut()}>
+            Sign out
+          </button>
         </div>
       </div>
       {statusNode}

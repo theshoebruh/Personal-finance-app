@@ -1,0 +1,186 @@
+/* Settings: the index of grouped rows and the ?section= pages. Tokens only. */
+
+.settings-index {
+  margin-bottom: var(--space-6);
+}
+
+/* About rows: a list row that opens in place (details/summary). */
+.settings-disclosure > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.settings-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.settings-disclosure > summary:active {
+  background-color: var(--color-surface-2);
+}
+.list-group-item + .list-group-item > .settings-disclosure > summary.list-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--space-4);
+  height: 1px;
+  background: var(--color-hairline);
+}
+.settings-disclosure-chevron {
+  color: var(--color-text-faint);
+}
+.settings-disclosure-chevron .icon,
+.settings-disclosure-chevron svg {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.settings-disclosure[open] .settings-disclosure-chevron svg {
+  transform: rotate(180deg);
+}
+.settings-disclosure-body {
+  padding: 0 var(--space-4) var(--space-4);
+  line-height: 1.5;
+}
+
+/* Section pages */
+.settings-section {
+  display: grid;
+  gap: var(--stack-gap);
+  margin-bottom: var(--space-6);
+}
+.settings-section > .card,
+.settings-section .settings-card {
+  margin: 0;
+}
+.settings-card {
+  display: grid;
+  gap: var(--space-3);
+}
+.settings-card > p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* Pay & period: each fieldset is a card. */
+.settings-form {
+  display: grid;
+  gap: var(--stack-gap);
+}
+.settings-fieldset {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--card-pad) var(--card-pad) var(--space-2);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+.settings-fieldset > legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+.settings-fieldset > legend + * {
+  clear: both;
+}
+.settings-fieldset .field {
+  margin: 0;
+}
+.settings-fieldset .settings-inline-link {
+  justify-self: start;
+  min-height: var(--touch-min);
+  padding-inline: 0;
+  color: var(--color-link);
+  font-weight: 500;
+}
+.settings-period-preview {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.settings-period-preview .num,
+.settings-period-preview time {
+  white-space: nowrap;
+}
+.settings-suggest {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.settings-suggest p {
+  margin: 0;
+}
+.settings-fieldset details.explainer {
+  margin-top: 0;
+}
+.settings-section details.settings-explainer {
+  margin-top: 0;
+  padding-inline: var(--space-1);
+}
+.settings-explainer p {
+  margin-top: 0;
+  line-height: 1.5;
+}
+
+/* Restore sheet: stacked full-width choices, destructive one apart from the primary. */
+.settings-sheet-actions {
+  display: grid;
+  gap: var(--space-3);
+}
+.settings-sheet-actions > .btn-danger {
+  margin-top: var(--space-2);
+}
+
+/* Sync card */
+.sync-facts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+.sync-facts > div {
+  display: grid;
+  gap: 2px;
+}
+.sync-facts dt {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-faint);
+}
+.sync-facts dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.sync-card .card-header {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sync-signout {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-hairline);
+}
+.sync-conflict {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+.sync-conflict .meta {
+  display: grid;
+  gap: 2px;
+  white-space: normal;
+}
+.sync-conflict-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-2);
+}

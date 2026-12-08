@@ -1,5 +1,5 @@
 import Dexie from 'dexie';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '@/app/App';
 import { FunctionCallError, SyncContext, type SyncContextValue } from '@/app/SyncContext';
@@ -19,6 +19,8 @@ beforeEach(async () => {
   await ensureInitialised(store);
 });
 afterEach(async () => {
+  cleanup();
+  await new Promise((r) => setTimeout(r, 100));
   db.close();
   await Dexie.delete(db.name);
 });
@@ -76,7 +78,40 @@ it('says so when Ask isn’t enabled for the account', async () => {
 it('explains that Ask needs sign-in in local-only mode', async () => {
   render(<App db={db} store={store} initialPath="/ask" />);
   expect(await screen.findByText(/works when you’re signed in/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+    'href',
+    '/settings?section=sync',
+  );
   // Let the app finish its start-up tidy-up before the database is closed.
   await waitFor(async () => expect(await store.budgetGroups.list()).not.toHaveLength(0));
   await new Promise((r) => setTimeout(r, 50));
+});
+
+it('shows a failed answer inline and tries the same question again', async () => {
+  localStorage.setItem('askOptIn', '1');
+  let fail = true;
+  const asked: string[] = [];
+  const callFunction = vi.fn(async (_name: string, body: unknown) => {
+    if ((body as { probe?: boolean }).probe) return { allowed: true };
+    const msgs = (body as { messages: { content: { text: string }[] }[] }).messages;
+    asked.push(msgs[msgs.length - 1]!.content.at(-1)!.text);
+    if (fail) {
+      fail = false;
+      throw new FunctionCallError(429, 'busy');
+    }
+    return { content: [{ type: 'text', text: 'About R 450.' }], stop_reason: 'end_turn' };
+  });
+  const user = userEvent.setup({ delay: null });
+  renderWith(callFunction);
+
+  await user.type(await screen.findByLabelText('Your question'), 'Eating out?{Enter}');
+  expect(await screen.findByText(/Claude is busy right now/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('About R 450.')).toBeInTheDocument();
+  expect(screen.queryByText(/Claude is busy right now/)).not.toBeInTheDocument();
+  expect(screen.getAllByText('Eating out?')).toHaveLength(1);
+  expect(asked.every((t) => t.endsWith('Eating out?'))).toBe(true);
+
+  await user.click(screen.getByRole('button', { name: 'Start over' }));
+  expect(screen.queryByText('About R 450.')).not.toBeInTheDocument();
 });

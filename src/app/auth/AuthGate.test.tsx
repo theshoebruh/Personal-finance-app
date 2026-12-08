@@ -97,7 +97,7 @@ describe('authentication', () => {
       <AuthGate
         client={fakeClient(id)}
         createRemote={() => new FakeRemote()}
-        initialPath="/settings"
+        initialPath="/settings?section=sync"
       />,
     );
     await signIn(user);
