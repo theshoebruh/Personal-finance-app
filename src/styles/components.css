@@ -478,7 +478,8 @@ button.list-row:disabled {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--tabbar-h) + var(--safe-bottom));
+  /* Clear the raised Add button, which sticks up above the tab bar. */
+  bottom: calc(var(--tabbar-h) + var(--tabbar-overhang) + var(--safe-bottom) - var(--space-3));
   z-index: calc(var(--z-bar) - 1);
   display: grid;
   gap: var(--space-2);
@@ -502,7 +503,8 @@ button.list-row:disabled {
 }
 .main:has(.sticky-actions) {
   padding-bottom: calc(
-    var(--tabbar-h) + var(--safe-bottom) + var(--button-lg) + var(--space-7) + var(--space-4)
+    var(--tabbar-h) + var(--safe-bottom) + var(--tabbar-overhang) + var(--button-lg) +
+      var(--space-7) + var(--space-4)
   );
 }
 @media (min-width: 900px) {

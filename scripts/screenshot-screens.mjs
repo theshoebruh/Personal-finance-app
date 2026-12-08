@@ -60,17 +60,31 @@ for (const [name, path] of screens) {
   await go(path);
   await shot(name);
   if (name === '01-home') {
-    // One account (the first non-"All" button in the picker), then back to All.
-    const picker = page.getByRole('group', { name: 'Show account' });
-    if (await picker.count()) {
-      const buttons = picker.getByRole('button');
-      const n = await buttons.count();
+    // Each account in turn (the account chip opens a "Show account" sheet of radios), then All.
+    const openSheet = async () => {
+      await page.locator('button.home-chip').first().click();
+      await settle();
+      return page.getByRole('radiogroup', { name: 'Show account' });
+    };
+    let sheet = await openSheet();
+    if (await sheet.count()) {
+      await shot('02-home-account-sheet', { full: false });
+      const n = await sheet.getByRole('radio').count();
       for (let i = 1; i < n; i++) {
-        const label = (await buttons.nth(i).textContent())?.trim() ?? `account-${i}`;
-        await buttons.nth(i).click();
-        await shot(`02-home-account-${i}-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`);
+        const radio = sheet.getByRole('radio').nth(i);
+        const label = (await radio.textContent())?.trim() ?? `account-${i}`;
+        await radio.click();
+        await shot(
+          `02-home-account-${i}-${label
+            .replace(/[^a-z0-9]+/gi, '-')
+            .toLowerCase()
+            .slice(0, 40)}`,
+        );
+        sheet = await openSheet();
       }
-      await buttons.nth(0).click();
+      await sheet.getByRole('radio').first().click();
+    } else {
+      await page.keyboard.press('Escape');
     }
   }
   if (name === '05-activity') {
